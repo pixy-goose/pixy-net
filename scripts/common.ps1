@@ -36,3 +36,29 @@ function Build-PixyProgram {
     Invoke-PixyProcess goose.exe "check $Source --offline"
     Invoke-PixyProcess goose.exe "build $Source --offline --cc msvc $Flags -o build/$Name.exe" 120
 }
+
+# Wait for the child's actual bound port instead of guessing or sleeping.
+function Invoke-PixyPair([string]$Client) {
+    $server = New-Object System.Diagnostics.Process
+    $server.StartInfo.FileName = Join-Path $build 'echo_server.exe'
+    $server.StartInfo.UseShellExecute = $false
+    $server.StartInfo.CreateNoWindow = $true
+    $server.StartInfo.RedirectStandardOutput = $true
+    $server.StartInfo.RedirectStandardError = $true
+    if (!$server.Start()) { throw 'Cannot start echo server' }
+    try {
+        $line = $server.StandardOutput.ReadLineAsync()
+        if (!$line.Wait(5000)) { throw 'No echo server startup response' }
+        if ($line.Result -notmatch '^READY ([0-9]+)$') { throw "Server startup failed $($line.Result)" }
+        $port = $Matches[1]
+        $response = Invoke-PixyProcess "$build/$Client.exe" $port 45
+        if (!$server.WaitForExit(12000)) { throw 'Server did not exit after client disconnected' }
+        if ($server.ExitCode -ne 0) {
+            throw "Server failed $($server.StandardOutput.ReadToEnd()) $($server.StandardError.ReadToEnd())"
+        }
+        return $response
+    } finally {
+        if (!$server.HasExited) { $server.Kill() }
+        $server.Dispose()
+    }
+}

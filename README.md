@@ -1,0 +1,33 @@
+# PIXY Net
+
+A synchronous TCP package for Goose v2026.6 on Windows x64. PIXY-004
+is under development. No release or production readiness is implied.
+
+## Build and test
+
+Install the [Goose v2026.6 Windows x64 archive](https://github.com/aardappel/goose/releases/tag/v2026.6)
+and put its directory on PATH. Install Visual Studio Build Tools with
+MSVC x64 and the Windows SDK. From the repository root in PowerShell run
+
+```powershell
+goose toolchain
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/test.ps1
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/test.ps1 -Optimized
+```
+
+The scripts check formats and types, build offline under `build/`, and run
+bounded tests on loopback using OS-assigned ports. They exercise both IP
+families, errors, 100 connection cycles per family, short transfers, a
+16 MiB plus one byte binary payload and separate echo processes. The IPv6
+case reports a skip if the family or loopback address is unavailable.
+
+## Run the examples
+
+After the tests, run `.\build\echo_server.exe 9000` and then
+`.\build\echo_client.exe 9000` in a second terminal. The server listens on
+127.0.0.1, prints its port, accepts one client within 30 seconds and exits
+after echoing the stream. Omit the server port for an ephemeral port.
+The client checks the bytes and prints `Echo: Hello from PIXY Net`.
+
+See [project status](docs/PROJECT.md), [architecture](docs/ARCHITECTURE.md)
+and [benchmark notes](docs/BENCHMARKS.md).

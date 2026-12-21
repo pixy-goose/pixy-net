@@ -2,8 +2,13 @@ param([switch]$Optimized)
 . "$PSScriptRoot/common.ps1"
 $flags = if ($Optimized) { '-O2' } else { '--debug' }
 Invoke-PixyProcess goose.exe '--version'
-Invoke-PixyProcess goose.exe 'format --check pixy_net.goose native tests bench'
-foreach ($name in 'smoke','errors') {
+Invoke-PixyProcess goose.exe 'format --check pixy_net.goose native tests bench examples'
+foreach ($name in 'smoke','errors','transfers') {
     Build-PixyProgram "tests/$name.goose" $name $flags
     Invoke-PixyProcess "$build/$name.exe" '' 30
 }
+Build-PixyProgram examples/echo_server.goose echo_server $flags
+Build-PixyProgram examples/echo_client.goose echo_client $flags
+$echo = Invoke-PixyPair echo_client
+if ($echo -ne 'Echo: Hello from PIXY Net') { throw "Unexpected echo $echo" }
+Write-Output $echo
