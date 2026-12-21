@@ -9,10 +9,11 @@ focuses on networking.
 The [PIXY-002 feasibility audit](ARCHITECTURE.md#pixy-002-feasibility-audit)
 has been reviewed. All eight Goose v2026.6 samples cited in the audit
 passed on Windows x64. The audit's custom probes were temporary.
-Real socket I/O and native Linux and macOS runs remain unverified.
+The audit predates the Windows implementation.
 
-[PIXY-004](PIXY-004.md) targets native TCP on Windows x64 with Goose
-v2026.6. Release scope and support for other platforms remain **TBD**.
+[PIXY-004](PIXY-004.md) demonstrated IPv4 and IPv6 loopback on Windows
+x64 using Goose v2026.6. Linux and macOS remain untested. Release scope
+and support for other platforms are **TBD**.
 
 ## Design priorities
 

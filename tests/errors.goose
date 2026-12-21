@@ -1,0 +1,61 @@
+import pixy_net from "..";
+import os;
+
+fn main() {
+    var r = tcp::Runtime {};
+    let unopened, init_err = r.listen("127.0.0.1", 0);
+    assert(init_err == tcp::STATE && !r.valid(unopened));
+    assert(r.start() == 0 && r.start() == tcp::STATE);
+    let host = "127.0.0.1";
+    for bad in ["", "localhost", "127.0.0.999", "127.0.0.1\0extra", ":::", "fe80::1%7"] {
+        let invalid, err = r.listen(bad, 0);
+        assert(!r.valid(invalid) && err == tcp::INVALID);
+    }
+    for p in [-1, 65536] {
+        let invalid, err = r.listen(host, p);
+        assert(!r.valid(invalid) && err == tcp::INVALID);
+    }
+    let zero, z = r.connect(host, 0, 500);
+    assert(!r.valid(zero) && z == tcp::INVALID);
+    let no_backlog, bad_backlog = r.listen(host, 0, 0);
+    assert(!r.valid(no_backlog) && bad_backlog == tcp::INVALID);
+    let listener, a = r.listen(host, 0);
+    assert(a == 0);
+    let port, b = r.local_port(listener);
+    assert(b == 0 && port > 0);
+    let duplicate, conflict = r.listen(host, port);
+    assert(conflict > 0 && !r.valid(duplicate) && r.live == 1);
+    let before = clock_ns();
+    let missing, timed = r.accept(listener, 40);
+    assert(timed == tcp::TIMEOUT && !r.valid(missing));
+    assert(clock_ns() - before >= 10000000);
+    let client, c = r.connect(host, port, 2000);
+    assert(c == 0);
+    let peer, d = r.accept(listener, 2000);
+    assert(d == 0);
+    let invalid, state = r.accept(client, 50);
+    assert(state == tcp::STATE && !r.valid(invalid));
+    let bad_count, bad_state = r.send(listener, "x", 500);
+    assert(bad_count == 0 && bad_state == tcp::STATE);
+    var buf: u8[16] = [0; 16];
+    let nothing, good = r.receive(peer, buf[..0], 100);
+    assert(nothing == 0 && good == 0);
+    let no_send, bad_time = r.send(client, "abc", 0);
+    assert(no_send == 0 && bad_time == tcp::INVALID);
+    let sent, ok = r.send(client, "abc", 1000);
+    assert(sent == 3 && ok == 0);
+    let n, partial = r.receive_exact(peer, buf, 80);
+    assert(n == 3 && partial == tcp::TIMEOUT && buf[..3] == "abc");
+    var other = tcp::Runtime {};
+    assert(other.start() == 0 && !other.valid(listener));
+    assert(other.close(peer) == tcp::CLOSED && other.stop() == 0);
+    assert(r.close(client) == 0 && r.close(client) == tcp::CLOSED);
+    let stale, closed = r.send(client, "x", 100);
+    assert(stale == 0 && closed == tcp::CLOSED);
+    assert(r.stop() == 0 && r.live == 0 && r.stop() == tcp::STATE);
+    assert(r.start() == 0 && !r.valid(listener));
+    let refused, error = r.connect(host, port, 5000);
+    assert(!r.valid(refused) && error == 10061 && r.live == 0);
+    assert(r.stop() == 0);
+    print("invalid input, duplicate bind, timeout, stale handles, cleanup and refusal passed");
+}

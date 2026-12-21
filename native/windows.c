@@ -1,0 +1,163 @@
+// Windows x64 adapter. Pointers into Goose are borrowed for one call only.
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <stdint.h>
+#include <limits.h>
+#include <string.h>
+
+#ifndef _WIN64
+#error PIXY Net requires 64-bit Windows
+#endif
+
+// Goose v2026.6 byte slice ABI. Negative statuses match pixy_net.goose.
+typedef struct { uint8_t *data; int64_t len; } bytes;
+enum { INVALID_INPUT = -1, DEADLINE = -2, END_OF_STREAM = -3 };
+
+int32_t px_start(void) {
+    WSADATA data;
+    return WSAStartup(MAKEWORD(2, 2), &data);
+}
+
+static int32_t status(int result) {
+    return result == SOCKET_ERROR ? WSAGetLastError() : 0;
+}
+
+int32_t px_stop(void) { return status(WSACleanup()); }
+int32_t px_close(uint64_t s) { return status(closesocket(s)); }
+int32_t px_finish(uint64_t s) { return status(shutdown(s, SD_SEND)); }
+
+// A recycled slot, even in a different runtime, must reject old tokens.
+int64_t px_ticket(void) {
+    static volatile LONG64 next;
+    return InterlockedIncrement64(&next);
+}
+
+int64_t px_now(void) { return (int64_t)GetTickCount64(); }
+
+static int parse(bytes host, int port, SOCKADDR_STORAGE *address, int *size) {
+    char text[INET6_ADDRSTRLEN];
+    if (host.len <= 0 || host.len >= sizeof text ||
+        memchr(host.data, 0, (size_t)host.len)) return INVALID_INPUT;
+    memcpy(text, host.data, (size_t)host.len);
+    text[host.len] = 0;
+    memset(address, 0, sizeof *address);
+    if (strchr(text, ':')) {
+        SOCKADDR_IN6 *v6 = (SOCKADDR_IN6 *)address;
+        v6->sin6_family = AF_INET6;
+        v6->sin6_port = htons((u_short)port);
+        *size = sizeof *v6;
+        if (InetPtonA(AF_INET6, text, &v6->sin6_addr) != 1) return INVALID_INPUT;
+    } else {
+        SOCKADDR_IN *v4 = (SOCKADDR_IN *)address;
+        v4->sin_family = AF_INET;
+        v4->sin_port = htons((u_short)port);
+        *size = sizeof *v4;
+        if (InetPtonA(AF_INET, text, &v4->sin_addr) != 1) return INVALID_INPUT;
+    }
+    return 0;
+}
+
+enum operation { READABLE, WRITABLE, CONNECTING };
+
+// A nonblocking connect can complete in either the write or exception set.
+static int wait_for(SOCKET s, enum operation op, int64_t deadline) {
+    int64_t remaining = deadline - px_now();
+    if (remaining <= 0) return DEADLINE;
+    struct timeval tv = { (long)(remaining / 1000), (long)(remaining % 1000) * 1000 };
+    fd_set ready, failed;
+    FD_ZERO(&ready);
+    FD_SET(s, &ready);
+    failed = ready;
+    int n = select(0, op == READABLE ? &ready : NULL,
+                   op == READABLE ? NULL : &ready,
+                   op == CONNECTING ? &failed : NULL, &tv);
+    if (n == SOCKET_ERROR) return WSAGetLastError();
+    if (n == 0) return DEADLINE;
+    if (op == CONNECTING) {
+        int err = 0, len = sizeof err;
+        if (getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&err, &len))
+            return WSAGetLastError();
+        if (err) return err;
+        if (FD_ISSET(s, &failed)) return WSAECONNABORTED;
+    }
+    return 0;
+}
+
+static int configure(SOCKET s, int listener) {
+    u_long mode = 1;
+    if (ioctlsocket(s, FIONBIO, &mode)) return WSAGetLastError();
+    int on = 1;
+    if (!listener)
+        return status(setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (char *)&on, sizeof on));
+    return status(setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&on, sizeof on));
+}
+
+// A positive backlog selects listen. A client supplies an absolute deadline.
+int32_t px_open(bytes host, int32_t port, int32_t backlog, int64_t deadline, uint64_t *out) {
+    SOCKADDR_STORAGE addr;
+    int len;
+    int err = parse(host, port, &addr, &len);
+    if (err) return err;
+    SOCKET s = socket(addr.ss_family, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return WSAGetLastError();
+    err = configure(s, backlog != 0);
+    if (!err && backlog) {
+        err = status(bind(s, (SOCKADDR *)&addr, len));
+        if (!err) err = status(listen(s, backlog));
+    } else if (!err) {
+        err = status(connect(s, (SOCKADDR *)&addr, len));
+        if (err == WSAEWOULDBLOCK) err = wait_for(s, CONNECTING, deadline);
+    }
+    if (err) closesocket(s);
+    else *out = s;
+    return err;
+}
+
+int32_t px_port(uint64_t s, int32_t *port) {
+    SOCKADDR_STORAGE addr;
+    int len = sizeof addr;
+    if (getsockname(s, (SOCKADDR *)&addr, &len)) return WSAGetLastError();
+    *port = ntohs(addr.ss_family == AF_INET6 ? ((SOCKADDR_IN6 *)&addr)->sin6_port
+                                             : ((SOCKADDR_IN *)&addr)->sin_port);
+    return 0;
+}
+
+int32_t px_accept(uint64_t s, int64_t deadline, uint64_t *out) {
+    for (;;) {
+        SOCKET peer = accept(s, NULL, NULL);
+        if (peer != INVALID_SOCKET) {
+            int err = configure(peer, 0);
+            if (err) closesocket(peer);
+            else *out = peer;
+            return err;
+        }
+        int err = WSAGetLastError();
+        if (err != WSAEWOULDBLOCK) return err;
+        err = wait_for(s, READABLE, deadline);
+        if (err) return err;
+    }
+}
+
+// One successful transfer at most. Never retain the slice across a return.
+static int transfer(SOCKET s, bytes buf, int64_t deadline, int32_t *count, int writing) {
+    int len = buf.len > INT_MAX ? INT_MAX : (int)buf.len;
+    for (;;) {
+        int n = writing ? send(s, (const char *)buf.data, len, 0)
+                        : recv(s, (char *)buf.data, len, 0);
+        if (n > 0) { *count = n; return 0; }
+        if (n == 0) return writing ? WSAECONNABORTED : END_OF_STREAM;
+        int err = WSAGetLastError();
+        if (err != WSAEWOULDBLOCK) return err;
+        err = wait_for(s, writing ? WRITABLE : READABLE, deadline);
+        if (err) return err;
+    }
+}
+
+int32_t px_send(uint64_t s, bytes buf, int64_t deadline, int32_t *count) {
+    return transfer(s, buf, deadline, count, 1);
+}
+int32_t px_receive(uint64_t s, bytes buf, int64_t deadline, int32_t *count) {
+    return transfer(s, buf, deadline, count, 0);
+}

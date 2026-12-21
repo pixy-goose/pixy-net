@@ -9,7 +9,23 @@ The proposed goal is for modules to work together as a complete networking
 solution while letting callers use only the parts they need. What counts as
 complete depends on the [project scope](PROJECT.md).
 
+## PIXY-004 Windows TCP
+
+The [Goose package](../pixy_net.goose) owns socket lifetimes, checkable
+handles and full-transfer loops. Each local runtime reuses slots and
+checks a fresh process-wide ticket before accessing a native socket.
+Copied handles lose access together when their slot closes.
+
+The [Windows adapter](../native/windows.c) handles numeric address
+conversion, nonblocking Winsock operations and readiness waits. The
+[ABI](../native/abi.goose) uses scalar values and borrowed slices.
+See [D005](DECISIONS.md#d005-windows-tcp-backend). Future platforms
+need separate implementations and tests behind this boundary.
+
 ## PIXY-002 feasibility audit
+
+Historical findings before PIXY-004. The current Windows implementation
+supersedes the audit's open question about socket I/O.
 
 **Goose can call native C on Windows x64. Socket I/O remains unverified.**
 The installed [v2026.6 release][release] has no socket API in its 17
@@ -135,7 +151,7 @@ All eight samples passed `goose check <file> --offline`. The following
 `goose test` returned “unknown command”. Goose's [upstream test suite][tests]
 uses a Python runner in the compiler source tree. PIXY's test harness is **TBD**.
 
-## Open design choices
+### Design choices open at the time of the audit
 
 **TBD** — Decide which modules can stand alone, whether to bind libraries
 directly or isolate platform details in C, and which dependencies the first
