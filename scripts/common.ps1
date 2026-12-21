@@ -2,9 +2,26 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $root 'build'
 New-Item -ItemType Directory -Force -Path $build | Out-Null
-# Goose v2026.6 caches native objects by source, missing changes in included C.
-$adapter = (Get-FileHash -LiteralPath "$root/native/windows.c" -Algorithm SHA256).Hash
-$env:GOOSE_HOME = Join-Path $build ("home-" + $adapter.Substring(0, 16))
+# Goose v2026.6 can reuse cached objects when an included C file or header
+# changes. Give the package, fault tests and C benchmark the same input key.
+function Get-PixyNativeKey([string]$SourceRoot) {
+    $inputs = @(
+        Get-ChildItem -LiteralPath $SourceRoot -File
+        foreach ($dir in 'native','tests','bench','examples') {
+            Get-ChildItem -LiteralPath (Join-Path $SourceRoot $dir) -File -Recurse
+        }
+    ) | Where-Object { $_.Extension -in '.c','.h','.build' } | Sort-Object FullName
+    $manifest = foreach ($file in $inputs) {
+        $path = $file.FullName.Substring($SourceRoot.Length + 1).Replace('\', '/')
+        $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+        "$hash $path"
+    }
+    $stream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes(($manifest -join "`n")))
+    try { return (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+    finally { $stream.Dispose() }
+}
+
+$env:GOOSE_HOME = Join-Path $build ("home-" + (Get-PixyNativeKey $root).Substring(0, 32))
 $env:GOOSE_PROGRESS = 'plain'
 
 function Invoke-PixyProcess {

@@ -1,63 +1,8 @@
-// Windows x64 adapter. Pointers into Goose are borrowed for one call only.
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
-#include <stdint.h>
-#include <limits.h>
-#include <stddef.h>
-#include <assert.h>
-#include <string.h>
+#include "windows_internal.h"
 
-#if !defined(_WIN64) || !(defined(_M_X64) || defined(__x86_64__))
-#error PIXY Net requires Windows x64
-#endif
+enum { END_OF_STREAM = -3 };
 
-// Goose v2026.6 byte slice ABI. Negative statuses match pixy_net.goose.
-typedef struct { uint8_t *data; int64_t len; } bytes;
-static_assert(sizeof(SOCKET) == 8 && sizeof(int) == 4, "Winsock scalars");
-static_assert(sizeof(bytes) == 16 && offsetof(bytes, data) == 0 &&
-              offsetof(bytes, len) == 8, "Goose byte slice");
-static_assert(sizeof(WSADATA) == 408 && sizeof(SOCKADDR_IN) == 16 &&
-              offsetof(SOCKADDR_IN, sin_port) == 2 &&
-              offsetof(SOCKADDR_IN, sin_addr) == 4, "direct binding layout");
-static_assert(sizeof(SOCKADDR_IN6) == 28 && offsetof(SOCKADDR_IN6, sin6_addr) == 8,
-              "IPv6 address layout");
-enum { INVALID_INPUT = -1, DEADLINE = -2, END_OF_STREAM = -3 };
-
-int32_t px_start(int32_t *cleanup) {
-    *cleanup = 0;
-    WSADATA data;
-    int err = WSAStartup(MAKEWORD(2, 2), &data);
-    if (err) return err;
-    if (data.wVersion == MAKEWORD(2, 2)) return 0;
-    if (WSACleanup() == SOCKET_ERROR) *cleanup = WSAGetLastError();
-    return WSAVERNOTSUPPORTED;
-}
-
-static int32_t status(int result) {
-    return result == SOCKET_ERROR ? WSAGetLastError() : 0;
-}
-
-int32_t px_stop(void) { return status(WSACleanup()); }
-int32_t px_close(uint64_t s) { return status(closesocket(s)); }
-int32_t px_finish(uint64_t s) { return status(shutdown(s, SD_SEND)); }
-
-// A recycled slot, even in a different runtime, must reject old tokens.
-int64_t px_ticket(void) {
-    static volatile LONG64 next;
-    return InterlockedIncrement64(&next);
-}
-
-// Absolute microseconds. Split whole seconds before scaling long uptimes.
-int64_t px_now(void) {
-    LARGE_INTEGER clock, frequency;
-    QueryPerformanceFrequency(&frequency);
-    QueryPerformanceCounter(&clock);
-    int64_t ticks = clock.QuadPart, hz = frequency.QuadPart;
-    if (hz == 10000000) return ticks / 10;
-    return (ticks / hz) * 1000000 + (ticks % hz) * 1000000 / hz;
-}
+int32_t px_finish(uint64_t s) { return px_status(shutdown(s, SD_SEND)); }
 
 static int parse(bytes host, int port, SOCKADDR_STORAGE *address, int *size) {
     char text[INET6_ADDRSTRLEN];
@@ -116,16 +61,8 @@ static int configure(SOCKET s, int listener) {
     if (ioctlsocket(s, FIONBIO, &mode)) return WSAGetLastError();
     int on = 1;
     if (!listener)
-        return status(setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (char *)&on, sizeof on));
-    return status(setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&on, sizeof on));
-}
-
-// Preserve the primary failure. If rollback failed, the owner must retain
-// the handle for stop() even though no usable socket is returned to the caller.
-static int complete_open(SOCKET s, int err, uint64_t *out, int32_t *cleanup) {
-    if (err) *cleanup = px_close(s);
-    if (!err || *cleanup) *out = s;
-    return err;
+        return px_status(setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (char *)&on, sizeof on));
+    return px_status(setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&on, sizeof on));
 }
 
 // A positive backlog selects listen. A client supplies an absolute deadline.
@@ -139,14 +76,14 @@ int32_t px_open(bytes host, int32_t port, int32_t backlog, int64_t deadline, uin
     if (s == INVALID_SOCKET) return WSAGetLastError();
     err = configure(s, backlog != 0);
     if (!err && backlog) {
-        err = status(bind(s, (SOCKADDR *)&addr, len));
-        if (!err) err = status(listen(s, backlog));
+        err = px_status(bind(s, (SOCKADDR *)&addr, len));
+        if (!err) err = px_status(listen(s, backlog));
     } else if (!err) {
         if (px_now() >= deadline) err = DEADLINE;
-        else err = status(connect(s, (SOCKADDR *)&addr, len));
+        else err = px_status(connect(s, (SOCKADDR *)&addr, len));
         if (err == WSAEWOULDBLOCK) err = wait_for(s, CONNECTING, deadline);
     }
-    return complete_open(s, err, out, cleanup);
+    return px_complete_open(s, err, out, cleanup);
 }
 
 int32_t px_port(uint64_t s, int32_t *port) {
@@ -165,7 +102,7 @@ int32_t px_accept(uint64_t s, int64_t deadline, uint64_t *out, int32_t *cleanup)
         SOCKET peer = accept(s, NULL, NULL);
         if (peer != INVALID_SOCKET) {
             int err = configure(peer, 0);
-            return complete_open(peer, err, out, cleanup);
+            return px_complete_open(peer, err, out, cleanup);
         }
         int err = WSAGetLastError();
         if (err != WSAEWOULDBLOCK) return err;

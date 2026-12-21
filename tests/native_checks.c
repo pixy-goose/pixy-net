@@ -46,7 +46,8 @@ static int fail_with(int error) {
 #define recv(s,p,n,f) try_io()
 #define accept(s,a,n) ((SOCKET)try_io())
 #define connect(s,a,n) try_io()
-#include "../native/windows.c"
+#include "../native/windows_common.c"
+#include "../native/windows_tcp.c"
 
 #define CHECK(expr) do { if (!(expr)) return __LINE__; } while (0)
 

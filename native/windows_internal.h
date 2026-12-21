@@ -1,0 +1,42 @@
+#ifndef PIXY_WINDOWS_INTERNAL_H
+#define PIXY_WINDOWS_INTERNAL_H
+
+// Windows x64 adapter. Pointers into Goose are borrowed for one call only.
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <stdint.h>
+#include <limits.h>
+#include <stddef.h>
+#include <assert.h>
+#include <string.h>
+
+#if !defined(_WIN64) || !(defined(_M_X64) || defined(__x86_64__))
+#error PIXY Net requires Windows x64
+#endif
+
+// Goose v2026.6 byte slice ABI. Negative statuses match pixy_net.goose.
+typedef struct { uint8_t *data; int64_t len; } bytes;
+static_assert(sizeof(SOCKET) == 8 && sizeof(int) == 4, "Winsock scalars");
+static_assert(sizeof(bytes) == 16 && offsetof(bytes, data) == 0 &&
+              offsetof(bytes, len) == 8, "Goose byte slice");
+static_assert(sizeof(WSADATA) == 408 && sizeof(SOCKADDR_IN) == 16 &&
+              offsetof(SOCKADDR_IN, sin_port) == 2 &&
+              offsetof(SOCKADDR_IN, sin_addr) == 4, "direct binding layout");
+static_assert(sizeof(SOCKADDR_IN6) == 28 && offsetof(SOCKADDR_IN6, sin6_addr) == 8,
+              "IPv6 address layout");
+enum { INVALID_INPUT = -1, DEADLINE = -2 };
+
+static int32_t px_status(int result) {
+    return result == SOCKET_ERROR ? WSAGetLastError() : 0;
+}
+
+int32_t px_start(int32_t *cleanup);
+int32_t px_stop(void);
+int32_t px_close(uint64_t s);
+int64_t px_ticket(void);
+int64_t px_now(void);
+int px_complete_open(SOCKET s, int err, uint64_t *out, int32_t *cleanup);
+
+#endif

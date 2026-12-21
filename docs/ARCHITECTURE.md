@@ -16,9 +16,13 @@ handles and full-transfer loops. Each local runtime reuses slots and
 checks a fresh process-wide ticket before accessing a native socket.
 Copied handles lose access together when their slot closes.
 
-The [Windows adapter](../native/windows.c) handles numeric address
-conversion, nonblocking Winsock operations and readiness waits. The
-[ABI](../native/abi.goose) uses scalar values and borrowed slices.
+The [Windows foundation](../native/windows_common.c) owns Winsock
+startup and cleanup, failed-open rollback, the clock and the single
+production ticket counter. The [TCP adapter](../native/windows_tcp.c)
+handles numeric address conversion, nonblocking I/O and readiness waits.
+Both compile in [one package](../pixy_net.build) with an
+[internal header](../native/windows_internal.h). The existing
+[Goose ABI](../native/abi.goose) uses scalar values and borrowed slices.
 See [D005](DECISIONS.md#d005-windows-tcp-backend). Future platforms
 need separate implementations and tests behind this boundary.
 
