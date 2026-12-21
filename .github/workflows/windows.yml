@@ -1,0 +1,36 @@
+name: Windows TCP
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, feature/pixy-004-native-tcp]
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Install Goose v2026.6
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'goose.zip'
+          $dest = Join-Path $env:RUNNER_TEMP 'goose'
+          Invoke-WebRequest 'https://github.com/aardappel/goose/releases/download/v2026.6/goose-v2026.6-windows-x64.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'dd1d8aa6020809e148a6b9161fa16e0d7cfce309e3859108908253b742d46d0d') {
+            throw 'Goose archive checksum mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $dest
+          $compiler = Get-ChildItem $dest -Filter goose.exe -File -Recurse | Select-Object -First 1
+          if (!$compiler) { throw 'Missing compiler' }
+          $compiler.DirectoryName >> $env:GITHUB_PATH
+      - name: Verify toolchain
+        run: goose toolchain
+      - name: Test with runtime checks
+        run: ./scripts/test.ps1
+      - name: Test optimized build
+        run: ./scripts/test.ps1 -Optimized
