@@ -1,5 +1,16 @@
 import pixy_net from "..";
 
+extern "kernel32" {
+    fn GetCurrentProcess() -> u64;
+    fn GetProcessHandleCount(process: u64, count: u32&) -> i32;
+}
+
+fn handles() -> u32 {
+    var count: u32 = 0;
+    assert(GetProcessHandleCount(GetCurrentProcess(), count) != 0);
+    return count;
+}
+
 fn exercise(host: const u8[:], optional_v6: bool) {
     var r = tcp::Runtime {};
     assert(r.start() == 0);
@@ -14,6 +25,7 @@ fn exercise(host: const u8[:], optional_v6: bool) {
     let port, b = r.local_port(listener);
     assert(b == 0 && port > 0);
     var old = tcp::Socket {};
+    var warm: u32 = 0;
     for i in 100 {
         let client, c = r.connect(host, port, 2000);
         assert(c == 0);
@@ -37,7 +49,12 @@ fn exercise(host: const u8[:], optional_v6: bool) {
         old = client;
         assert(r.close(client) == 0 && r.close(peer) == 0);
         assert(r.live == 1 && r.slots.len == 3);
+        if i == 4 { warm = handles(); }
     }
+    // Allow incidental process handles, but catch growth per connection.
+    let final_count = handles();
+    print(host, " process handles after 5 and 100 cycles ", warm, " ", final_count);
+    assert(final_count <= warm + 8);
     assert(r.stop() == 0 && r.live == 0 && !r.valid(listener));
     print(host, " 100 cycles passed");
 }

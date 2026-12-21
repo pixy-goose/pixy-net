@@ -47,6 +47,13 @@ fn main() {
     assert(c == 0);
     let peer, d = r.accept(listener, WAIT);
     assert(d == 0);
+    // Require at least three native sends, even when loopback accepts a
+    // large buffer in a single call.
+    let block_size = 9001;
+    let written, status = tcp_detail::transfer(r, client, data[..block_size], WAIT, true, fragment);
+    assert(written == block_size && status == 0);
+    let total, success = r.receive_exact(peer, buf[..block_size], WAIT);
+    assert(total == block_size && success == 0 && buf[..total] == data[..total]);
     let sent, e = tcp_detail::transfer(r, client, data[..], 150, true, fragment);
     assert(sent > 0 && sent < SIZE && e == tcp::TIMEOUT);
     let read, f = r.receive_exact(peer, buf[..sent], WAIT);

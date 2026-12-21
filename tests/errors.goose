@@ -46,6 +46,9 @@ fn main() {
     assert(sent == 3 && ok == 0);
     let n, partial = r.receive_exact(peer, buf, 80);
     assert(n == 3 && partial == tcp::TIMEOUT && buf[..3] == "abc");
+    assert(r.shutdown_write(client) == 0);
+    let late, shutdown_err = r.send(client, "late", 1000);
+    assert(late == 0 && shutdown_err == 10058);
     var other = tcp::Runtime {};
     assert(other.start() == 0 && !other.valid(listener));
     assert(other.close(peer) == tcp::CLOSED && other.stop() == 0);

@@ -11,7 +11,8 @@ fn exchange(r: tcp::Runtime&, port: i64) -> i32 {
     if shutdown_err != 0 { return shutdown_err; }
     var buf: u8[64] = [0; 64];
     let n, read_err = r.receive_exact(peer, buf, 3000);
-    if read_err != tcp::EOF { return tcp::STATE; }
+    if read_err == tcp::OK { return tcp::STATE; }
+    if read_err != tcp::EOF { return read_err; }
     if buf[..n] != message { return tcp::INVALID; }
     print("Echo: ", buf[..n]);
     return 0;

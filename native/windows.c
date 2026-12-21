@@ -7,8 +7,8 @@
 #include <limits.h>
 #include <string.h>
 
-#ifndef _WIN64
-#error PIXY Net requires 64-bit Windows
+#if !defined(_WIN64) || !(defined(_M_X64) || defined(__x86_64__))
+#error PIXY Net requires Windows x64
 #endif
 
 // Goose v2026.6 byte slice ABI. Negative statuses match pixy_net.goose.
@@ -17,7 +17,11 @@ enum { INVALID_INPUT = -1, DEADLINE = -2, END_OF_STREAM = -3 };
 
 int32_t px_start(void) {
     WSADATA data;
-    return WSAStartup(MAKEWORD(2, 2), &data);
+    int err = WSAStartup(MAKEWORD(2, 2), &data);
+    if (err) return err;
+    if (data.wVersion == MAKEWORD(2, 2)) return 0;
+    WSACleanup();
+    return WSAVERNOTSUPPORTED;
 }
 
 static int32_t status(int result) {
@@ -38,7 +42,7 @@ int64_t px_now(void) { return (int64_t)GetTickCount64(); }
 
 static int parse(bytes host, int port, SOCKADDR_STORAGE *address, int *size) {
     char text[INET6_ADDRSTRLEN];
-    if (host.len <= 0 || host.len >= sizeof text ||
+    if (host.len <= 0 || (size_t)host.len >= sizeof text ||
         memchr(host.data, 0, (size_t)host.len)) return INVALID_INPUT;
     memcpy(text, host.data, (size_t)host.len);
     text[host.len] = 0;
