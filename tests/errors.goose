@@ -1,6 +1,24 @@
 import pixy_net from "..";
 import os;
 
+// Test-only abortive close. A peer reset must not look like orderly EOF.
+extern "ws2_32" {
+    fn setsockopt(s: u64, level: i32, opt: i32, value: const i32&, len: i32) -> i32;
+}
+
+fn reset_peer(r: tcp::Runtime&, listener: tcp::Socket, port: i64) {
+    let client, a = r.connect("127.0.0.1", port, 2000);
+    let peer, b = r.accept(listener, 2000);
+    assert(a == 0 && b == 0);
+    // Windows x64 LINGER { onoff=1, seconds=0 }.
+    let abortive: i32 = 1;
+    assert(setsockopt(r.slots[client.index].raw, 65535, 128, abortive, 4) == 0);
+    assert(r.close(client) == 0);
+    var dst: u8[1] = [0];
+    let got, err = r.receive(peer, dst, 2000);
+    assert(got == 0 && err == 10054 && r.close(peer) == 0);
+}
+
 // Supply an actual owned handle at the point where the adapter reports a
 // failed close. Verify that stop frees the port without exposing the token.
 fn rollback() {
@@ -47,6 +65,7 @@ fn main() {
     assert(a == 0);
     let port, b = r.local_port(listener);
     assert(b == 0 && port > 0);
+    reset_peer(r, listener, port);
     let duplicate, conflict = r.listen(host, port);
     assert(conflict > 0 && !r.valid(duplicate) && r.live == 1);
     let before = clock_ns();

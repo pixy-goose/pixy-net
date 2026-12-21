@@ -7,7 +7,8 @@ is under development. No release or production readiness is implied.
 
 Install the [Goose v2026.6 Windows x64 archive](https://github.com/aardappel/goose/releases/tag/v2026.6)
 and put its directory on PATH. Install Visual Studio Build Tools with
-MSVC x64 and the Windows SDK. From the repository root in PowerShell run
+MSVC x64 and the Windows SDK. The test peers use Python 3.10+ on PATH
+(standard library only). From the repository root in PowerShell run
 
 ```powershell
 goose toolchain
@@ -20,6 +21,10 @@ bounded tests on loopback using OS-assigned ports. They exercise both IP
 families, errors, 100 connection cycles per family, short transfers, a
 16 MiB plus one byte binary payload and separate echo processes. The IPv6
 case reports a skip if the family or loopback address is unavailable.
+The suite also checks the native ABI, simulated deadline and cleanup
+failures, resets and delayed readers. Append `-Stress` to either test
+command to run five additional passes of the lifecycle, error, transfer
+and delayed-reader tests.
 
 ## Run the examples
 

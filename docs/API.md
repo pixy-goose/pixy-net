@@ -97,5 +97,11 @@ acceptance only.
 After a partial write, retry only `src[count..]` if the error permits it.
 After a partial read, process `dst[..count]`. For a graceful exchange,
 finish sending, call `shutdown_write`, read through EOF and then close.
+The example server sees the client's FIN before sending its own. A FIN
+from the client only ends its writes. Neither that FIN nor a successful
+`stop()` confirms that the client read the echo. Windows
+[warns of possible pending data loss during process cleanup](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsacleanup).
+If delivery matters, exchange an application acknowledgement before the
+receiver closes its write side. Bound the wait and handle timeout or reset.
 See the runnable [server](../examples/echo_server.goose) and
 [client](../examples/echo_client.goose).

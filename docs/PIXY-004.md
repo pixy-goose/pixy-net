@@ -25,8 +25,13 @@ The [benchmark report](BENCHMARKS.md) includes the observed variance.
 - [ ] R02 Check every benchmark reply. All six early corruption cases
   previously produced timings and exit code zero.
 - [ ] R03 Match the native C comparison to PIXY's transfer policy.
-- [ ] R04 Test short transfers and full suffix recovery deterministically.
-- [ ] R05 Stress half-close with delayed readers and document delivery limits.
+- [x] R04 Force a timeout after five sent and three received bytes, verify
+  unchanged deadlines and resume both suffixes. Drain and compare all
+  16,777,217 bytes after real backpressure, regardless of OS buffer size.
+- [x] R05 Check reset separately from EOF. With a 4 KiB receive buffer,
+  half-close before reading, delay 200 ms, then require an exact echo,
+  EOF and clean server exit at four sizes from 8,193 to 524,288 bytes.
+  No loss observed. See [delivery limits](API.md#transfers-and-errors).
 - [x] R06 Report cleanup errors. Injected error 10055 was lost on startup,
   open and accept failure paths. The native fault tests now recover both
   errors. The Goose test verifies stop closes a retained handle by rebinding

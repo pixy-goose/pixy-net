@@ -31,6 +31,36 @@ fn fragment(s: u64, src: const u8[:], until: i64, n: i32&) -> i32 {
     return pixy_native::send(s, src[..min(src.len, 4096)], until, n);
 }
 
+// Force multiple short calls and a precise failure point on a real stream.
+// Preserve the deadline even when the kernel accepts every submitted byte.
+var expected_deadline = 0;
+fn short_write(s: u64, src: const u8[:], until: i64, n: i32&) -> i32 {
+    if src.len == 9 { expected_deadline = until; }
+    assert(until == expected_deadline && src.len >= 4);
+    if src.len == 4 { return tcp::TIMEOUT; }
+    return pixy_native::send(s, src[..min(2, src.len - 4)], until, n);
+}
+
+fn short_read(s: u64, dst: u8[:], until: i64, n: i32&) -> i32 {
+    if dst.len == 9 { expected_deadline = until; }
+    assert(until == expected_deadline && dst.len >= 6);
+    if dst.len == 6 { return tcp::TIMEOUT; }
+    return pixy_native::receive(s, dst[..1], until, n);
+}
+
+fn interrupted(r: tcp::Runtime&, client: tcp::Socket, peer: tcp::Socket) {
+    let src = "123456789";
+    var dst: u8[9] = [0; 9];
+    let sent, a = tcp_detail::transfer(r, client, src[..], WAIT, true, short_write);
+    assert(sent == 5 && a == tcp::TIMEOUT);
+    let read, b = tcp_detail::transfer(r, peer, dst[..], WAIT, true, short_read);
+    assert(read == 3 && b == tcp::TIMEOUT && dst[..read] == src[..read]);
+    assert(dst[read] == 0);
+    let tail, c = r.send_all(client, src[sent..], WAIT);
+    let rest, d = r.receive_exact(peer, dst[read..], WAIT);
+    assert(tail == 4 && rest == 6 && c == 0 && d == 0 && dst[..] == src);
+}
+
 fn main() {
     var r = tcp::Runtime {};
     assert(r.start() == 0);
@@ -47,6 +77,7 @@ fn main() {
     assert(c == 0);
     let peer, d = r.accept(listener, WAIT);
     assert(d == 0);
+    interrupted(r, client, peer);
     // Require at least three native sends, even when loopback accepts a
     // large buffer in a single call.
     let block_size = 9001;
@@ -55,22 +86,34 @@ fn main() {
     let total, success = r.receive_exact(peer, buf[..block_size], WAIT);
     assert(total == block_size && success == 0 && buf[..total] == data[..total]);
     let sent, e = tcp_detail::transfer(r, client, data[..], 150, true, fragment);
-    assert(sent > 0 && sent < SIZE && e == tcp::TIMEOUT);
+    // Kernel buffering and scheduling determine the prefix in this case.
+    assert((sent < SIZE && e == tcp::TIMEOUT) || (sent == SIZE && e == 0));
     let read, f = r.receive_exact(peer, buf[..sent], WAIT);
     assert(f == 0 && read == sent && buf[..read] == data[..sent]);
-    // Continue from the acknowledged prefix, without duplicating bytes.
-    let next, g = r.send(client, data[sent..sent + 1], WAIT);
-    assert(next == 1 && g == 0);
-    let one, h = r.receive(peer, buf[sent..], WAIT);
-    assert(one == 1 && h == 0 && buf[sent] == data[sent]);
+    var offset = sent;
+    while offset < SIZE {
+        let end = min(SIZE, offset + 8192);
+        let next, g = r.send_all(client, data[offset..end], WAIT);
+        assert(next == end - offset && g == 0);
+        let tail, h = r.receive_exact(peer, buf[offset..end], WAIT);
+        assert(tail == next && h == 0);
+        offset = end;
+    }
+    assert(buf[..] == data[..] && r.shutdown_write(client) == 0);
+    let extra, eof = r.receive(peer, buf[..1], WAIT);
+    assert(extra == 0 && eof == tcp::EOF);
     assert(r.close(client) == 0 && r.close(peer) == 0);
-    print("partial send before timeout ", sent, " bytes, resumed correctly");
+    print("verified interrupted transfers and full stream, initial write ", sent);
 
     let worker = thread_spawn(producer, port);
     let incoming, j = r.accept(listener, WAIT);
     assert(j == 0);
+    // Do not let data from the first test mask missing writes.
+    for i in SIZE { buf[i] = 0; }
     let got, k = r.receive_exact(incoming, buf, WAIT);
     assert(got == SIZE && k == 0 && buf[..] == data[..]);
+    let leftover, end_status = r.receive(incoming, buf[..1], WAIT);
+    assert(leftover == 0 && end_status == tcp::EOF);
     let reply, l = r.send_all(incoming, "*", WAIT);
     assert(l == 0 && reply == 1);
     assert(thread_wait(worker));
