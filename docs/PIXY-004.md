@@ -27,8 +27,10 @@ The [benchmark report](BENCHMARKS.md) includes the observed variance.
 - [ ] R03 Match the native C comparison to PIXY's transfer policy.
 - [ ] R04 Test short transfers and full suffix recovery deterministically.
 - [ ] R05 Stress half-close with delayed readers and document delivery limits.
-- [ ] R06 Report cleanup errors. Injected error 10055 was lost on startup,
-  open and accept failure paths.
+- [x] R06 Report cleanup errors. Injected error 10055 was lost on startup,
+  open and accept failure paths. The native fault tests now recover both
+  errors. The Goose test verifies stop closes a retained handle by rebinding
+  the same port and exercises a retained startup reference.
 - [x] R07 Check SDK layouts at compile time and exercise the Goose slice
   and out-parameter ABI in both build modes.
 

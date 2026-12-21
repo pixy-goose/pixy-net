@@ -10,8 +10,13 @@ import pixy_net from "../pixy-net";
 fn main() {
     var net = tcp::Runtime {};
     let err = net.start();
-    if err != tcp::OK { print("startup failed ", err); return; }
+    if err != tcp::OK {
+        print("startup failed ", err);
+        if net.cleanup_error() != 0 { print("retry cleanup ", net.stop()); }
+        return;
+    }
     defer {
+        if net.cleanup_error() != 0 { print("rollback failed ", net.cleanup_error()); }
         let cleanup = net.stop();
         if cleanup != tcp::OK { print("cleanup failed ", cleanup); }
     }
@@ -51,7 +56,15 @@ open returns an invalid socket. Ports and byte counts use `i64`.
 | `shutdown_write(s)` | Status. Send FIN after pending data. Reading can continue. |
 | `valid(s)` | Boolean. Checks local ownership and lifetime only. |
 | `close(s)` | Status. On success releases the slot and invalidates every copy. |
-| `stop()` | Status. Attempts all live closes before releasing Winsock. On failure the runtime stays active for retry. |
+| `cleanup_error()` | First secondary Winsock cleanup failure, or zero. Cleared on successful stop. |
+| `stop()` | Status. Attempts all live closes before releasing Winsock. Retry on failure. |
+
+If startup, listen, connect or accept fails, its status preserves the primary
+error. Check `cleanup_error()` for a second failure during rollback. The
+runtime retains any unclosed socket for `stop()` without exposing a token.
+Even after failed startup, call `stop()` if `cleanup_error()` is nonzero
+to balance the startup reference before restarting. Explicit close and stop
+failures are returned directly.
 
 Pass numeric IPv4 or IPv6 text as `const u8[:]`. DNS, bracketed addresses,
 zone IDs and dual-stack listeners are outside this API. Use separate

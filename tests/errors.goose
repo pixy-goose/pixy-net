@@ -1,7 +1,31 @@
 import pixy_net from "..";
 import os;
 
+// Supply an actual owned handle at the point where the adapter reports a
+// failed close. Verify that stop frees the port without exposing the token.
+fn rollback() {
+    var r = tcp::Runtime {};
+    assert(r.start() == 0);
+    var raw:     u64 = 0;
+    var cleanup: i32 = 0;
+    var port:    i32 = 0;
+    assert(pixy_native::open("127.0.0.1", 0, 1, 0, raw, cleanup) == 0);
+    assert(pixy_native::port(raw, port) == 0 && port > 0);
+    let failed, err = tcp_detail::complete_open(r, raw, true, 10022, 10055);
+    assert(!r.valid(failed) && err == 10022 && r.cleanup_error() == 10055);
+    assert(r.live == 1 && r.stop() == 0 && r.live == 0 && r.cleanup_error() == 0);
+    assert(r.start() == 0);
+    let rebound, status = r.listen("127.0.0.1", port);
+    assert(status == 0 && r.valid(rebound) && r.stop() == 0);
+
+    // Model the remaining startup reference after version rollback failed.
+    assert(pixy_native::start(cleanup) == 0);
+    r.rollback = 10055;
+    assert(r.start() == tcp::STATE && r.stop() == 0 && r.cleanup_error() == 0);
+}
+
 fn main() {
+    rollback();
     var r = tcp::Runtime {};
     let unopened, init_err = r.listen("127.0.0.1", 0);
     assert(init_err == tcp::STATE && !r.valid(unopened));

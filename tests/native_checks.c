@@ -27,6 +27,18 @@ static int try_io(void) {
     return SOCKET_ERROR;
 }
 
+static int fail_config, fail_cleanup;
+static int fail_with(int error) {
+    WSASetLastError(error);
+    return SOCKET_ERROR;
+}
+
+#define WSAStartup(v,p) ((p)->wVersion = 1, 0)
+#define WSACleanup() (fail_cleanup ? fail_with(WSAENOBUFS) : 0)
+#define socket(a,k,p) ((SOCKET)42)
+#define ioctlsocket(s,o,v) (fail_config ? fail_with(WSAEINVAL) : 0)
+#define setsockopt(s,l,k,v,n) 0
+#define closesocket(s) (fail_cleanup ? fail_with(WSAENOBUFS) : 0)
 #define QueryPerformanceCounter(p) ((p)->QuadPart = ticks)
 #define QueryPerformanceFrequency(p) ((p)->QuadPart = fake_hz)
 #define select(n,r,w,e,t) fake_select(t)
@@ -50,7 +62,8 @@ int32_t native_checks(void) {
     uint8_t value = 0;
     bytes buf = { &value, 1 };
     uint64_t peer = 0;
-    int32_t count = 0;
+    int32_t count = 0, cleanup = 0;
+    bytes host = { (uint8_t *)"127.0.0.1", 9 };
     fake_hz = 3000000;
     ticks = 3000000000000369LL;
     CHECK(px_now() == 1000000000000123LL);
@@ -60,7 +73,8 @@ int32_t native_checks(void) {
     CHECK(px_now() == limit);
     CHECK(px_send(1, buf, limit, &count) == DEADLINE);
     CHECK(px_receive(1, buf, limit, &count) == DEADLINE);
-    CHECK(px_accept(1, limit, &peer) == DEADLINE);
+    CHECK(px_accept(1, limit, &peer, &cleanup) == DEADLINE);
+    CHECK(px_open(host, 1, 0, limit, &peer, &cleanup) == DEADLINE);
     CHECK(!attempts && !count && !peer);
 
     // 777 us left when the socket blocks. Late readiness cannot start I/O.
@@ -73,11 +87,21 @@ int32_t native_checks(void) {
     CHECK(wait_for(1, CONNECTING, limit) == DEADLINE);
     attempts = 0;
     ticks = limit * 10 - 10;
-    CHECK(px_accept(1, limit, &peer) == DEADLINE && attempts == 1);
+    CHECK(px_accept(1, limit, &peer, &cleanup) == DEADLINE && attempts == 1);
     attempts = 0;
     ticks = (limit - 1000123) * 10;
     wake = limit * 10 - 10;
     CHECK(px_send(1, buf, limit, &count) == 0);
     CHECK(waited == 1000123 && attempts == 2 && count == 1);
+    fail_cleanup = fail_config = 1;
+    CHECK(px_start(&cleanup) == WSAVERNOTSUPPORTED && cleanup == WSAENOBUFS);
+    CHECK(px_open(host, 0, 1, 0, &peer, &cleanup) == WSAEINVAL);
+    CHECK(cleanup == WSAENOBUFS && peer == 42);
+    CHECK(px_accept(1, limit, &peer, &cleanup) == WSAEINVAL);
+    CHECK(cleanup == WSAENOBUFS && peer == 1);
+    fail_cleanup = 0;
+    peer = 0;
+    CHECK(px_open(host, 0, 1, 0, &peer, &cleanup) == WSAEINVAL);
+    CHECK(!cleanup && !peer);
     return 0;
 }

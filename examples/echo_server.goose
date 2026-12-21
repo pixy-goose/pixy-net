@@ -31,11 +31,18 @@ fn main() {
     } else if argv.len != 1 { exit(2); }
     var r = tcp::Runtime {};
     let err = r.start();
-    if err != 0 { print("startup error ", err); exit(1); }
+    if err != 0 {
+        print("startup error ", err);
+        if r.cleanup_error() != 0 {
+            print("rollback error ", r.cleanup_error(), " retry ", r.stop());
+        }
+        exit(1);
+    }
     let result = serve(r, port);
+    let rollback = r.cleanup_error();
     let cleanup = r.stop();
     if result != 0 || cleanup != 0 {
-        print("server error ", result, " cleanup ", cleanup);
+        print("server error ", result, " rollback ", rollback, " cleanup ", cleanup);
         exit(1);
     }
 }

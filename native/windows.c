@@ -25,12 +25,13 @@ static_assert(sizeof(SOCKADDR_IN6) == 28 && offsetof(SOCKADDR_IN6, sin6_addr) ==
               "IPv6 address layout");
 enum { INVALID_INPUT = -1, DEADLINE = -2, END_OF_STREAM = -3 };
 
-int32_t px_start(void) {
+int32_t px_start(int32_t *cleanup) {
+    *cleanup = 0;
     WSADATA data;
     int err = WSAStartup(MAKEWORD(2, 2), &data);
     if (err) return err;
     if (data.wVersion == MAKEWORD(2, 2)) return 0;
-    WSACleanup();
+    if (WSACleanup() == SOCKET_ERROR) *cleanup = WSAGetLastError();
     return WSAVERNOTSUPPORTED;
 }
 
@@ -119,8 +120,17 @@ static int configure(SOCKET s, int listener) {
     return status(setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char *)&on, sizeof on));
 }
 
+// Preserve the primary failure. If rollback failed, the owner must retain
+// the handle for stop() even though no usable socket is returned to the caller.
+static int complete_open(SOCKET s, int err, uint64_t *out, int32_t *cleanup) {
+    if (err) *cleanup = px_close(s);
+    if (!err || *cleanup) *out = s;
+    return err;
+}
+
 // A positive backlog selects listen. A client supplies an absolute deadline.
-int32_t px_open(bytes host, int32_t port, int32_t backlog, int64_t deadline, uint64_t *out) {
+int32_t px_open(bytes host, int32_t port, int32_t backlog, int64_t deadline, uint64_t *out, int32_t *cleanup) {
+    *cleanup = 0;
     SOCKADDR_STORAGE addr;
     int len;
     int err = parse(host, port, &addr, &len);
@@ -136,9 +146,7 @@ int32_t px_open(bytes host, int32_t port, int32_t backlog, int64_t deadline, uin
         else err = status(connect(s, (SOCKADDR *)&addr, len));
         if (err == WSAEWOULDBLOCK) err = wait_for(s, CONNECTING, deadline);
     }
-    if (err) closesocket(s);
-    else *out = s;
-    return err;
+    return complete_open(s, err, out, cleanup);
 }
 
 int32_t px_port(uint64_t s, int32_t *port) {
@@ -150,15 +158,14 @@ int32_t px_port(uint64_t s, int32_t *port) {
     return 0;
 }
 
-int32_t px_accept(uint64_t s, int64_t deadline, uint64_t *out) {
+int32_t px_accept(uint64_t s, int64_t deadline, uint64_t *out, int32_t *cleanup) {
+    *cleanup = 0;
     for (;;) {
         if (px_now() >= deadline) return DEADLINE;
         SOCKET peer = accept(s, NULL, NULL);
         if (peer != INVALID_SOCKET) {
             int err = configure(peer, 0);
-            if (err) closesocket(peer);
-            else *out = peer;
-            return err;
+            return complete_open(peer, err, out, cleanup);
         }
         int err = WSAGetLastError();
         if (err != WSAEWOULDBLOCK) return err;
