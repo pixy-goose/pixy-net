@@ -1,0 +1,2 @@
+# Goose v2026.6 format --check compares line endings on Windows.
+*.goose text eol=lf
