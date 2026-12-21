@@ -1,0 +1,169 @@
+# PIXY Net architecture
+
+PIXY Net follows the **complete-modular** architecture recorded in
+[D003](DECISIONS.md#d003-complete-modular-architecture).
+
+## Working interpretation (TBD)
+
+The proposed goal is for modules to work together as a complete networking
+solution while letting callers use only the parts they need. What counts as
+complete depends on the [project scope](PROJECT.md).
+
+## PIXY-002 feasibility audit
+
+**Goose can call native C on Windows x64. Socket I/O remains unverified.**
+The installed [v2026.6 release][release] has no socket API in its 17
+[standard library sources][stdlib]. An offline check could not resolve
+`import net`. [Sample 35][server] ran 10 scripted requests using
+[experimental coroutines][coro] and simulated peers. The networking module
+and readiness poll in the [design note][proposal] are proposals.
+
+Audited 2026-12-21. `goose --version` reported runtime `7dae532b125a`.
+`goose toolchain` selected MSVC 19.52.37029. Tests below used temporary
+copies of the [release samples][samples] and small local probes. No sockets
+were opened. Section numbers refer to the bundled v2026.6 documentation.
+
+### Memory and ownership
+
+- Variables own resizable values on compiler-assigned data stacks. Goose
+  has no general-purpose heap for these values. Scope exit reclaims space
+  without destructors. Pages can remain committed ([spec §1.2][spec],
+  [`trim_memory()` in os][os]). Sample 02 kept a reference valid through
+  growth to 100,000 items. The checker rejected returning a local reference
+  and clearing an array while a slice was still in use.
+- Slices borrow storage. An independent copy of an existing resizable
+  value requires `copy` ([reference §§4, 7, 12–13][ref]). Ordinary
+  [pool slots][pool] can be reused while old references still exist.
+  **Experimental** `linear` handles enforce consumption on scope exits
+  ([spec §5.5][spec]). Sample 33 released all slots. The checker rejected
+  an unreleased pool handle and a `linear u64` field with no empty state.
+
+### Structs, enums and interfaces
+
+Sample 02 used structs with inline bounded arrays. Sample 05 exercised
+fixed and variable tagged enums, `match` and case functions. The checker
+rejected an `interface` declaration. Goose supports enum dispatch and
+generics checked at specialization. It has no traits, inheritance or
+vtables ([reference §§8–9, 18][ref]). PIXY's public API is **TBD**.
+
+### Pointers and C interoperability
+
+- Sample 24 called C via `extern fn`. Generated C used a pointer for
+  `Stats&` and a data pointer plus `int64_t` length for a byte slice.
+  A C probe modified the original slice in place. C may borrow arguments
+  only during the call. The checker rejected `*u8` type syntax and a
+  reference result from an extern ([reference §24][ref]).
+- A packed Goose struct containing `u8` then `i32` measured 5 bytes versus
+  8 in MSVC C. Explicit padding matched the size. Shared-library bindings
+  rejected that padded struct by value ([spec §7.10][spec]). Callbacks and
+  variadic calls require C adapters. Native layouts need individual checks.
+- `GetCurrentProcessId` via `extern "kernel32"` worked under both `run` and `build`.
+  Foreign addresses can travel as opaque `u64` values. [`ffi::bytes` and
+  `ffi::cstr`][ffi] copy foreign data and trust its validity. Their
+  output-buffer forms returned false for null in the probe.
+
+### Threads and typed queues
+
+`thread_spawn` starts a `thread_fn` with separate stacks and copies of
+mutable globals. Sample 32 preserved the parent's pool state. Sample 23
+matched its serial output. Arguments and messages are copied and must be
+flat, with no embedded references or slices. The checker rejected slice
+and `linear u64` messages ([reference §22][ref], [spec §11.2][spec]).
+
+There is one queue per exact message type, unbounded by default. With
+`qlimit<Job>(1)`, two calls to `qput` before spawning returned true then
+false. Blocking `qget` delivered the first job. On an empty queue, `qpoll`
+and timed `qget` returned a zero value and false. A message count limit
+alone gives no fixed byte budget for variable-size messages. The runtime's
+`gs_qput` allocates and copies **before** locking and checking capacity,
+even on refusal ([implementation §6.8][impl]). Backpressure policy is **TBD**.
+
+### Errors and cleanup
+
+Sample 04 used multiple returns, optional references and `return … from`.
+Goose has no built-in `Result` or language exceptions. The
+[exception module][exception] implements typed handling with long-distance
+returns. A probe caught error 13 after a `defer` ran once.
+
+`defer` runs on normal and early returns. Abort, failed assertions and
+`exit` skip it. A contained worker's deliberate abort made `thread_wait`
+return false with a diagnostic. Foreign resources can remain open after
+that failure ([reference §§16, 20, 22][ref]). Handle ownership and error
+mapping are **TBD**.
+
+### Native Windows sockets
+
+**Build verified.** In a temporary [`24_call_c.build` sidecar][packages],
+`c_headers_windows` included `call_c.h`. With `c_sources_windows` compiling
+an SDK type check and `c_libs_windows = ["ws2_32"]`, MSVC's link response
+included `ws2_32.lib` and the sample passed. With only the header and
+library settings, the verbose link command omitted the library.
+Windows SDK 10.0.26100.0's `winsock2.h` defines `SOCKET` as `UINT_PTR`.
+The size check confirmed 8 bytes on x64. No Winsock function was exercised.
+
+**Documented contract.** [WSAStartup][startup] returns its own error code.
+Each success requires [WSACleanup][cleanup]. [Socket creation][socket]
+signals failure with `INVALID_SOCKET`. Capture [WSAGetLastError][last-error]
+immediately on the failing thread. Release sockets with
+[closesocket][close] and avoid concurrent use during close.
+
+### Linux and macOS portability
+
+**Documented only.** The [prebuilt compilers][install] target Linux x64
+(glibc 2.35+) and macOS Intel and Apple silicon (13.3+). `goose run`
+needs libc headers or the Xcode command line SDK respectively. Native
+builds need GCC or Clang. [Build settings][packages] accept `_linux` and
+`_macos` suffixes. The emitted runtime uses pthreads on these paths.
+
+[Linux][linux] and [macOS][mac] use integer descriptors, `-1` with
+[`errno`][errno] on creation failure, and `close`. Neither platform was
+run here. Native layouts, builds, I/O behavior and platform support remain
+**TBD**.
+
+### Build and test workflow
+
+All eight samples passed `goose check <file> --offline`. The following
+[CLI workflows][cli] were exercised in a temporary directory.
+
+| Command | Observed result |
+| --- | --- |
+| `goose format --check <file>` | Returned 1 before formatting a probe and 0 afterwards. |
+| `goose run <file> --debug --offline` | Samples 02, 04, 05, 33 and 35 passed. TinyCC rejected sample 32 and a queue-only probe. |
+| `goose build <file> --offline -o <exe>` | Built samples 23, 24 and 32 with MSVC. Ran each executable separately. The queue probe passed with MSVC and MinGW GCC 15.2.0 on Windows. |
+| `goose --emit-runtime runtime.c` | Exposed queue allocation, platform branches and foreign copy helpers for inspection. |
+
+`goose test` returned “unknown command”. Goose's [upstream test suite][tests]
+uses a Python runner in the compiler source tree. PIXY's test harness is **TBD**.
+
+## Open design choices
+
+**TBD** — Decide which modules can stand alone, whether to bind libraries
+directly or isolate platform details in C, and which dependencies the first
+use cases justify. Neither route has been tested with real sockets. Record
+accepted choices in the [decision log](DECISIONS.md).
+
+[release]: https://github.com/aardappel/goose/releases/tag/v2026.6
+[stdlib]: https://github.com/aardappel/goose/tree/v2026.6/stdlib
+[samples]: https://github.com/aardappel/goose/tree/v2026.6/samples
+[server]: https://github.com/aardappel/goose/blob/v2026.6/samples/35_coro_server.goose#L1-L12
+[coro]: https://github.com/aardappel/goose/blob/v2026.6/docs/reference.md#coroutines
+[proposal]: https://github.com/aardappel/goose/blob/v2026.6/docs/design/coroutines.md#L1016-L1025
+[spec]: https://github.com/aardappel/goose/blob/v2026.6/docs/goose_spec.md
+[ref]: https://github.com/aardappel/goose/blob/v2026.6/docs/reference.md
+[os]: https://github.com/aardappel/goose/blob/v2026.6/stdlib/os.goose#L8-L12
+[pool]: https://github.com/aardappel/goose/blob/v2026.6/stdlib/slot_pool.goose#L1-L9
+[ffi]: https://github.com/aardappel/goose/blob/v2026.6/stdlib/ffi.goose
+[exception]: https://github.com/aardappel/goose/blob/v2026.6/stdlib/exception.goose
+[impl]: https://github.com/aardappel/goose/blob/v2026.6/docs/implementation.md#L5821-L5832
+[packages]: https://github.com/aardappel/goose/blob/v2026.6/docs/packages.md#L98-L122
+[startup]: https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-wsastartup
+[cleanup]: https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsacleanup
+[socket]: https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-socket
+[last-error]: https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsagetlasterror
+[close]: https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-closesocket
+[install]: https://github.com/aardappel/goose/blob/v2026.6/README.md#install-a-release
+[linux]: https://man7.org/linux/man-pages/man2/socket.2.html
+[mac]: https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/socket.2.html
+[errno]: https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/intro.2.html
+[cli]: https://github.com/aardappel/goose/blob/v2026.6/docs/command_line.md
+[tests]: https://github.com/aardappel/goose/blob/v2026.6/docs/testing.md#running-the-suite
