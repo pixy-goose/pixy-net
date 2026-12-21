@@ -39,4 +39,13 @@ int64_t px_ticket(void);
 int64_t px_now(void);
 int px_complete_open(SOCKET s, int err, uint64_t *out, int32_t *cleanup);
 
+int px_parse_address(bytes host, int port, SOCKADDR_STORAGE *address, int *size);
+int32_t px_port(uint64_t s, int32_t *port);
+int px_nonblocking(SOCKET s);
+int px_exclusive(SOCKET s);
+
+enum px_interest { PX_READABLE, PX_WRITABLE };
+// Supply an exception set only when the caller needs exceptional readiness.
+int px_wait(SOCKET s, enum px_interest interest, int64_t deadline, fd_set *exceptions);
+
 #endif

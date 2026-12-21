@@ -5,20 +5,36 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <stdint.h>
+#include <string.h>
 
 static int64_t ticks, wake, waited;
 static int64_t fake_hz = 10000000;
 static int attempts, short_wait;
 
-static int fake_select(const struct timeval *tv) {
+static int exceptional, pending_error, error_queries;
+static int read_set, write_set, exception_set;
+
+static int fake_select(fd_set *rd, fd_set *wr, fd_set *ex, const struct timeval *tv) {
+    read_set = rd && rd->fd_count == 1;
+    write_set = wr && wr->fd_count == 1;
+    exception_set = ex && ex->fd_count == 1;
+    if (ex && (!exceptional || short_wait)) FD_ZERO(ex);
     waited = tv->tv_sec * 1000000LL + tv->tv_usec;
     if (short_wait) {
+        if (rd) FD_ZERO(rd);
+        if (wr) FD_ZERO(wr);
         short_wait = 0;
         ticks += 10;
         return 0;
     }
     ticks = wake;
     return 1;
+}
+
+static int fake_so_error(char *value) {
+    ++error_queries;
+    memcpy(value, &pending_error, sizeof pending_error);
+    return 0;
 }
 
 static int try_io(void) {
@@ -41,7 +57,8 @@ static int fail_with(int error) {
 #define closesocket(s) (fail_cleanup ? fail_with(WSAENOBUFS) : 0)
 #define QueryPerformanceCounter(p) ((p)->QuadPart = ticks)
 #define QueryPerformanceFrequency(p) ((p)->QuadPart = fake_hz)
-#define select(n,r,w,e,t) fake_select(t)
+#define select(n,r,w,e,t) fake_select(r,w,e,t)
+#define getsockopt(s,l,k,v,n) fake_so_error(v)
 #define send(s,p,n,f) try_io()
 #define recv(s,p,n,f) try_io()
 #define accept(s,a,n) ((SOCKET)try_io())
@@ -84,16 +101,33 @@ int32_t native_checks(void) {
     wake = limit * 10 + 10;
     CHECK(px_receive(1, buf, limit, &count) == DEADLINE);
     CHECK(waited == 777 && attempts == 1 && !count);
+    CHECK(read_set && !write_set && !exception_set);
+
+    // Exceptional readiness and SO_ERROR are interpreted only by TCP.
     ticks = limit * 10 - 10;
-    CHECK(wait_for(1, CONNECTING, limit) == DEADLINE);
+    CHECK(wait_for_connect(1, limit) == DEADLINE && error_queries == 0);
+    CHECK(!read_set && write_set && exception_set);
+    ticks = wake = limit * 10 - 100;
+    CHECK(wait_for_connect(1, limit) == 0 && error_queries == 1);
+    exceptional = short_wait = 1;
+    wake = limit * 10 - 50;
+    CHECK(wait_for_connect(1, limit) == WSAECONNABORTED);
+    CHECK(!read_set && write_set && exception_set);
+    pending_error = WSAECONNREFUSED;
+    CHECK(wait_for_connect(1, limit) == WSAECONNREFUSED && error_queries == 3);
+
+    wake = limit * 10 + 10;
     attempts = 0;
     ticks = limit * 10 - 10;
     CHECK(px_accept(1, limit, &peer, &cleanup) == DEADLINE && attempts == 1);
+    CHECK(read_set && !write_set && !exception_set);
     attempts = 0;
     ticks = (limit - 1000123) * 10;
     wake = limit * 10 - 10;
     CHECK(px_send(1, buf, limit, &count) == 0);
     CHECK(waited == 1000123 && attempts == 2 && count == 1);
+    CHECK(!read_set && write_set && !exception_set);
+
     fail_cleanup = fail_config = 1;
     CHECK(px_start(&cleanup) == WSAVERNOTSUPPORTED && cleanup == WSAENOBUFS);
     CHECK(px_open(host, 0, 1, 0, &peer, &cleanup) == WSAEINVAL);

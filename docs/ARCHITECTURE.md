@@ -18,8 +18,10 @@ Copied handles lose access together when their slot closes.
 
 The [Windows foundation](../native/windows_common.c) owns Winsock
 startup and cleanup, failed-open rollback, the clock and the single
-production ticket counter. The [TCP adapter](../native/windows_tcp.c)
-handles numeric address conversion, nonblocking I/O and readiness waits.
+production ticket counter. It also supplies numeric IP conversion, local
+port lookup, nonblocking and exclusive socket options and readiness waits.
+The [TCP adapter](../native/windows_tcp.c) selects socket options and owns
+listen, connect completion, accept, stream I/O, EOF and write shutdown.
 Both compile in [one package](../pixy_net.build) with an
 [internal header](../native/windows_internal.h). The existing
 [Goose ABI](../native/abi.goose) uses scalar values and borrowed slices.
@@ -29,7 +31,8 @@ need separate implementations and tests behind this boundary.
 The adapter measures absolute microseconds using
 [QueryPerformanceCounter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps).
 Goose widens the millisecond budget before scaling. The adapter checks
-expiry before each nonblocking attempt, including after readiness waits. On `WSAEWOULDBLOCK` the adapter uses
+expiry before each nonblocking attempt, including after readiness waits.
+On `WSAEWOULDBLOCK` the adapter uses
 [select](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-select)
 on that socket. Connect watches both write and exception sets and reads
 `SO_ERROR`. Each transfer uses the caller's buffer and one absolute
