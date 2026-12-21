@@ -34,3 +34,5 @@ jobs:
         run: ./scripts/test.ps1
       - name: Test optimized build
         run: ./scripts/test.ps1 -Optimized
+      - name: Smoke test the three benchmark clients
+        run: ./scripts/benchmark.ps1 -Trials 1

@@ -35,4 +35,6 @@ Both paths in [the binding experiment](../bench/ffi.goose) worked.
 Direct bindings required numeric constants and scratch storage sized
 for the Windows ABI. The adapter can use SDK declarations. Measured
 socket cycle times overlapped, so the choice rests on ABI correctness
-and isolation. See the [measurements](BENCHMARKS.md).
+and isolation. A direct-DLL echo client later verified real IPv4 I/O
+using hand-declared address layouts and constants. See the
+[measurements](BENCHMARKS.md).
