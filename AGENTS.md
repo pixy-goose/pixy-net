@@ -1,7 +1,7 @@
 # Working on PIXY Net
 
-This guidance applies throughout the repository. The current phase is
-documentation only. Leave networking code for a future implementation task.
+This guidance applies throughout the repository. See the
+[current milestone](docs/PIXY-004.md) for scope and verification progress.
 
 ## PIXY Autonomous Engineering Policy
 

@@ -1,0 +1,2 @@
+c_sources_windows = ["ffi.c"];
+c_libs_windows = ["ws2_32"];

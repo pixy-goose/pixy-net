@@ -9,10 +9,16 @@ focuses on networking.
 The [PIXY-002 feasibility audit](ARCHITECTURE.md#pixy-002-feasibility-audit)
 has been reviewed. All eight Goose v2026.6 samples cited in the audit
 passed on Windows x64. The audit's custom probes were temporary.
-Real socket I/O and native Linux and macOS runs remain unverified.
+The audit predates the Windows implementation.
 
-Work is still in the documentation phase. The first networking use cases
-and release scope are **TBD**.
+[PIXY-004](PIXY-004.md) implements a [synchronous TCP API](API.md) on
+Windows x64 using Goose v2026.6. IPv4 and IPv6 loopback, reconnects,
+error handling and large transfers passed local tests. See the
+[measurements](BENCHMARKS.md) for the matched native C comparison.
+The [seven review revisions](PIXY-004.md) passed local verification and
+await independent review on [PR #2](https://github.com/pixy-goose/pixy-net/pull/2).
+Linux and macOS remain untested. Release scope and support for other
+platforms are **TBD**.
 
 ## Design priorities
 

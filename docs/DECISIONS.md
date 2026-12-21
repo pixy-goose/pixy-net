@@ -23,3 +23,18 @@ module boundaries and implementation details are **TBD**.
 **Accepted.** Evaluate design choices against performance, reliability,
 portability, minimal dependencies, and clean APIs. See the
 [design priorities](PROJECT.md#design-priorities) for guidance.
+
+## D005 Windows TCP backend
+
+**Accepted for PIXY-004.** Call a small Windows SDK adapter through
+`extern fn`. Keep platform types, nonblocking readiness and immediate
+Winsock error capture in C. Goose owns the API and transfer policy.
+Use only system libraries on Windows x64.
+
+Both paths in [the binding experiment](../bench/ffi.goose) worked.
+Direct bindings required numeric constants and scratch storage sized
+for the Windows ABI. The adapter can use SDK declarations. Measured
+socket cycle times overlapped, so the choice rests on ABI correctness
+and isolation. A direct-DLL echo client later verified real IPv4 I/O
+using hand-declared address layouts and constants. See the
+[measurements](BENCHMARKS.md).
