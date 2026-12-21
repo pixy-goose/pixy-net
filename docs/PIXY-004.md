@@ -20,7 +20,8 @@ The [benchmark report](BENCHMARKS.md) includes the observed variance.
 
 - [x] R01 Replace the coarse clock and reject expired attempts. A 10 ms
   two-byte read previously timed out at 3.18 ms with one byte or succeeded
-  at 14.28 ms. The controlled clock covers exact expiry, early wait return,
+  at 14.28 ms. The probe started near a tick boundary with sends at
+  roughly 3 and 14 ms. The controlled clock covers expiry, early wait return,
   late readiness, sub-millisecond remainder and successful retry.
 - [x] R02 Check every benchmark reply. All six early corruption cases
   previously produced timings and exit code zero. Now all six fail explicitly.
@@ -40,5 +41,23 @@ The [benchmark report](BENCHMARKS.md) includes the observed variance.
   the same port and exercises a retained startup reference.
 - [x] R07 Check SDK layouts at compile time and exercise the Goose slice
   and out-parameter ABI in both build modes.
+
+### Revision verification
+
+With the [README prerequisites](../README.md), run in PowerShell from the
+repository root.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/test.ps1 -Stress
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/test.ps1 -Optimized -Stress
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark.ps1
+```
+
+Both stress runs passed locally on Windows x64 with Goose v2026.6 and
+MSVC 19.52.37029. Each ran six passes including the initial suite.
+Together they covered 2,400 IPv4/IPv6 connection cycles and 48 delayed
+readers. Process handles measured 70 after cycles 5 and 100 in each
+address-family run. The [benchmark report](BENCHMARKS.md) records
+the corrected comparison and its limitations.
 
 Independent re-review required before merge. No release.
