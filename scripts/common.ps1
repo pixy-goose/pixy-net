@@ -2,7 +2,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $root 'build'
 New-Item -ItemType Directory -Force -Path $build | Out-Null
-$env:GOOSE_HOME = Join-Path $build 'home'
+# Goose v2026.6 caches native objects by source, missing changes in included C.
+$adapter = (Get-FileHash -LiteralPath "$root/native/windows.c" -Algorithm SHA256).Hash
+$env:GOOSE_HOME = Join-Path $build ("home-" + $adapter.Substring(0, 16))
 $env:GOOSE_PROGRESS = 'plain'
 
 function Invoke-PixyProcess {

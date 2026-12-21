@@ -61,7 +61,11 @@ listeners for each family. TCP_NODELAY is enabled on streams.
 
 Timeouts are positive `i32` milliseconds. A synchronous call waits on
 nonblocking sockets. A full transfer uses one deadline across retries.
-Timer resolution and scheduling can affect elapsed time. Send takes
+The adapter checks the deadline before each connect, accept, send or
+receive attempt and on wakeup from a pending connect. A retry cannot start
+at or past expiry. A successful attempt started in time keeps its result.
+Timer granularity and scheduling can delay return. This is a wait budget,
+not a hard real-time guarantee. Send takes
 `const u8[:]`, receive takes writable `u8[:]`. No buffer is retained.
 An empty slice succeeds with zero bytes on a valid stream. TCP carries
 bytes without message boundaries. A successful send confirms local

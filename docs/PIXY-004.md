@@ -16,4 +16,20 @@ converted Goose sources to CRLF. Pinning LF in `.gitattributes` resolved
 the format failure. The test commands are in the [README](../README.md).
 The [benchmark report](BENCHMARKS.md) includes the observed variance.
 
-Next step is independent review. No automatic merge or release.
+## PIXY-004-R · Revision of 98fdfbb
+
+- [x] R01 Replace the coarse clock and reject expired attempts. A 10 ms
+  two-byte read previously timed out at 3.18 ms with one byte or succeeded
+  at 14.28 ms. The controlled clock covers exact expiry, early wait return,
+  late readiness, sub-millisecond remainder and successful retry.
+- [ ] R02 Check every benchmark reply. All six early corruption cases
+  previously produced timings and exit code zero.
+- [ ] R03 Match the native C comparison to PIXY's transfer policy.
+- [ ] R04 Test short transfers and full suffix recovery deterministically.
+- [ ] R05 Stress half-close with delayed readers and document delivery limits.
+- [ ] R06 Report cleanup errors. Injected error 10055 was lost on startup,
+  open and accept failure paths.
+- [x] R07 Check SDK layouts at compile time and exercise the Goose slice
+  and out-parameter ABI in both build modes.
+
+Independent re-review required before merge. No release.

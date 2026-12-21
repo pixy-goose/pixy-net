@@ -5,6 +5,8 @@
 #include <windows.h>
 #include <stdint.h>
 #include <limits.h>
+#include <stddef.h>
+#include <assert.h>
 #include <string.h>
 
 #if !defined(_WIN64) || !(defined(_M_X64) || defined(__x86_64__))
@@ -13,6 +15,14 @@
 
 // Goose v2026.6 byte slice ABI. Negative statuses match pixy_net.goose.
 typedef struct { uint8_t *data; int64_t len; } bytes;
+static_assert(sizeof(SOCKET) == 8 && sizeof(int) == 4, "Winsock scalars");
+static_assert(sizeof(bytes) == 16 && offsetof(bytes, data) == 0 &&
+              offsetof(bytes, len) == 8, "Goose byte slice");
+static_assert(sizeof(WSADATA) == 408 && sizeof(SOCKADDR_IN) == 16 &&
+              offsetof(SOCKADDR_IN, sin_port) == 2 &&
+              offsetof(SOCKADDR_IN, sin_addr) == 4, "direct binding layout");
+static_assert(sizeof(SOCKADDR_IN6) == 28 && offsetof(SOCKADDR_IN6, sin6_addr) == 8,
+              "IPv6 address layout");
 enum { INVALID_INPUT = -1, DEADLINE = -2, END_OF_STREAM = -3 };
 
 int32_t px_start(void) {
@@ -38,7 +48,15 @@ int64_t px_ticket(void) {
     return InterlockedIncrement64(&next);
 }
 
-int64_t px_now(void) { return (int64_t)GetTickCount64(); }
+// Absolute microseconds. Split whole seconds before scaling long uptimes.
+int64_t px_now(void) {
+    LARGE_INTEGER clock, frequency;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&clock);
+    int64_t ticks = clock.QuadPart, hz = frequency.QuadPart;
+    if (hz == 10000000) return ticks / 10;
+    return (ticks / hz) * 1000000 + (ticks % hz) * 1000000 / hz;
+}
 
 static int parse(bytes host, int port, SOCKADDR_STORAGE *address, int *size) {
     char text[INET6_ADDRSTRLEN];
@@ -67,26 +85,29 @@ enum operation { READABLE, WRITABLE, CONNECTING };
 
 // A nonblocking connect can complete in either the write or exception set.
 static int wait_for(SOCKET s, enum operation op, int64_t deadline) {
-    int64_t remaining = deadline - px_now();
-    if (remaining <= 0) return DEADLINE;
-    struct timeval tv = { (long)(remaining / 1000), (long)(remaining % 1000) * 1000 };
-    fd_set ready, failed;
-    FD_ZERO(&ready);
-    FD_SET(s, &ready);
-    failed = ready;
-    int n = select(0, op == READABLE ? &ready : NULL,
-                   op == READABLE ? NULL : &ready,
-                   op == CONNECTING ? &failed : NULL, &tv);
-    if (n == SOCKET_ERROR) return WSAGetLastError();
-    if (n == 0) return DEADLINE;
-    if (op == CONNECTING) {
-        int err = 0, len = sizeof err;
-        if (getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&err, &len))
-            return WSAGetLastError();
-        if (err) return err;
-        if (FD_ISSET(s, &failed)) return WSAECONNABORTED;
+    for (;;) {
+        int64_t remaining = deadline - px_now();
+        if (remaining <= 0) return DEADLINE;
+        struct timeval tv = { (long)(remaining / 1000000), (long)(remaining % 1000000) };
+        fd_set ready, failed;
+        FD_ZERO(&ready);
+        FD_SET(s, &ready);
+        failed = ready;
+        int n = select(0, op == READABLE ? &ready : NULL,
+                       op == READABLE ? NULL : &ready,
+                       op == CONNECTING ? &failed : NULL, &tv);
+        if (n == SOCKET_ERROR) return WSAGetLastError();
+        if (n == 0) continue; // Recheck the clock after a short OS wait.
+        if (op == CONNECTING) {
+            if (px_now() >= deadline) return DEADLINE;
+            int err = 0, len = sizeof err;
+            if (getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&err, &len))
+                return WSAGetLastError();
+            if (err) return err;
+            if (FD_ISSET(s, &failed)) return WSAECONNABORTED;
+        }
+        return 0;
     }
-    return 0;
 }
 
 static int configure(SOCKET s, int listener) {
@@ -111,7 +132,8 @@ int32_t px_open(bytes host, int32_t port, int32_t backlog, int64_t deadline, uin
         err = status(bind(s, (SOCKADDR *)&addr, len));
         if (!err) err = status(listen(s, backlog));
     } else if (!err) {
-        err = status(connect(s, (SOCKADDR *)&addr, len));
+        if (px_now() >= deadline) err = DEADLINE;
+        else err = status(connect(s, (SOCKADDR *)&addr, len));
         if (err == WSAEWOULDBLOCK) err = wait_for(s, CONNECTING, deadline);
     }
     if (err) closesocket(s);
@@ -130,6 +152,7 @@ int32_t px_port(uint64_t s, int32_t *port) {
 
 int32_t px_accept(uint64_t s, int64_t deadline, uint64_t *out) {
     for (;;) {
+        if (px_now() >= deadline) return DEADLINE;
         SOCKET peer = accept(s, NULL, NULL);
         if (peer != INVALID_SOCKET) {
             int err = configure(peer, 0);
@@ -148,6 +171,7 @@ int32_t px_accept(uint64_t s, int64_t deadline, uint64_t *out) {
 static int transfer(SOCKET s, bytes buf, int64_t deadline, int32_t *count, int writing) {
     int len = buf.len > INT_MAX ? INT_MAX : (int)buf.len;
     for (;;) {
+        if (px_now() >= deadline) return DEADLINE;
         int n = writing ? send(s, (const char *)buf.data, len, 0)
                         : recv(s, (char *)buf.data, len, 0);
         if (n > 0) { *count = n; return 0; }

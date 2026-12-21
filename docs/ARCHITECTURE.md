@@ -22,11 +22,17 @@ conversion, nonblocking Winsock operations and readiness waits. The
 See [D005](DECISIONS.md#d005-windows-tcp-backend). Future platforms
 need separate implementations and tests behind this boundary.
 
-Streams attempt I/O immediately. On `WSAEWOULDBLOCK` the adapter uses
+The adapter measures absolute microseconds using
+[QueryPerformanceCounter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps).
+Goose widens the millisecond budget before scaling. The adapter checks
+expiry before each nonblocking attempt, including after readiness waits. On `WSAEWOULDBLOCK` the adapter uses
 [select](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-select)
 on that socket. Connect watches both write and exception sets and reads
 `SO_ERROR`. Each transfer uses the caller's buffer and one absolute
 deadline, including retries. The [API](API.md) exposes partial progress.
+[Native checks](../tests/native_checks.c) exercise controlled clock and
+readiness transitions. The [Goose test](../tests/native.goose) checks
+borrowed sub-slices, guarded writes and scalar outputs across the ABI.
 This synchronous model occupies the calling thread while it waits.
 Multiplexing multiple connections on one thread is outside PIXY-004.
 

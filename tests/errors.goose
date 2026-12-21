@@ -28,8 +28,8 @@ fn main() {
     let before = clock_ns();
     let missing, timed = r.accept(listener, 40);
     assert(timed == tcp::TIMEOUT && !r.valid(missing));
-    assert(clock_ns() - before >= 10000000);
-    let client, c = r.connect(host, port, 2000);
+    assert(clock_ns() - before >= 39999000);
+    let client, c = r.connect(host, port, 2147483647);
     assert(c == 0);
     let peer, d = r.accept(listener, 2000);
     assert(d == 0);

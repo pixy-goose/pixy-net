@@ -76,6 +76,10 @@ fn tcp_detail::adopt(r: tcp::Runtime&, raw: u64, listener: bool) -> tcp::Socket 
     tcp::Socket { i, slot.ticket }
 }
 
+fn tcp_detail::deadline(timeout_ms: i32) -> i64 {
+    pixy_native::now() + (timeout_ms as i64) * 1000
+}
+
 fn listen(r: Runtime&, host: const u8[:], port: i64, backlog: i32 = 128) -> Socket, i32 {
     if !r.active { return Socket {}, STATE; }
     if port < 0 || port > 65535 || backlog < 1 { return Socket {}, INVALID; }
@@ -89,7 +93,7 @@ fn connect(r: Runtime&, host: const u8[:], port: i64, timeout_ms: i32) -> Socket
     if !r.active { return Socket {}, STATE; }
     if port < 1 || port > 65535 || timeout_ms <= 0 { return Socket {}, INVALID; }
     var raw: u64 = 0;
-    let err = pixy_native::open(host, port as i32, 0, pixy_native::now() + timeout_ms, raw);
+    let err = pixy_native::open(host, port as i32, 0, tcp_detail::deadline(timeout_ms), raw);
     if err != OK { return Socket {}, err; }
     return tcp_detail::adopt(r, raw, false), OK;
 }
@@ -106,7 +110,7 @@ fn accept(r: Runtime&, s: Socket, timeout_ms: i32) -> Socket, i32 {
     if !r.slots[s.index].listener { return Socket {}, STATE; }
     if timeout_ms <= 0 { return Socket {}, INVALID; }
     var raw: u64 = 0;
-    let err = pixy_native::accept(r.slots[s.index].raw, pixy_native::now() + timeout_ms, raw);
+    let err = pixy_native::accept(r.slots[s.index].raw, tcp_detail::deadline(timeout_ms), raw);
     if err != OK { return Socket {}, err; }
     return tcp_detail::adopt(r, raw, false), OK;
 }
@@ -122,10 +126,9 @@ fn tcp_detail::transfer<Op>(r: tcp::Runtime&, s: tcp::Socket, buf, timeout_ms: i
     if !tcp::valid(r, s) { return 0, tcp::CLOSED; }
     if r.slots[s.index].listener { return 0, tcp::STATE; }
     if timeout_ms <= 0 { return 0, tcp::INVALID; }
-    let deadline = pixy_native::now() + timeout_ms;
+    let deadline = tcp_detail::deadline(timeout_ms);
     var done = 0;
     while done < buf.len {
-        if done > 0 && pixy_native::now() >= deadline { return done, tcp::TIMEOUT; }
         var n: i32 = 0;
         let err = Op(r.slots[s.index].raw, buf[done..], deadline, n);
         if err != tcp::OK { return done, err; }
