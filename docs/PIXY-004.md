@@ -22,9 +22,11 @@ The [benchmark report](BENCHMARKS.md) includes the observed variance.
   two-byte read previously timed out at 3.18 ms with one byte or succeeded
   at 14.28 ms. The controlled clock covers exact expiry, early wait return,
   late readiness, sub-millisecond remainder and successful retry.
-- [ ] R02 Check every benchmark reply. All six early corruption cases
-  previously produced timings and exit code zero.
-- [ ] R03 Match the native C comparison to PIXY's transfer policy.
+- [x] R02 Check every benchmark reply. All six early corruption cases
+  previously produced timings and exit code zero. Now all six fail explicitly.
+- [x] R03 Match native C socket configuration, absolute deadlines and
+  partial retries to PIXY. [Six trials](BENCHMARKS.md) include the same
+  per-round tagging and verification in all clients.
 - [x] R04 Force a timeout after five sent and three received bytes, verify
   unchanged deadlines and resume both suffixes. Drain and compare all
   16,777,217 bytes after real backpressure, regardless of OS buffer size.

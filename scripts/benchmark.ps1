@@ -5,6 +5,7 @@ Build-PixyProgram bench/ffi.goose ffi '-O2'
 Build-PixyProgram bench/client.goose client '-O2'
 Build-PixyProgram bench/baseline.goose baseline '-O2'
 Build-PixyProgram bench/direct.goose direct '-O2'
+Invoke-PixyProcess python.exe '-I -B tests/peers.py corruption' 100
 Invoke-PixyProcess "$build/ffi.exe" '' 30
 $records = foreach ($i in 1..$Trials) {
     $order = switch ($i % 3) {

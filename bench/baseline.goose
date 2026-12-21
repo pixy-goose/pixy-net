@@ -9,6 +9,7 @@ fn main() {
     var small: i64 = 0;
     var large: i64 = 0;
     let status = baseline(port as i32, small, large);
-    if status != 0 { print("native failure at line ", status); exit(1); }
+    if status == -100 { print("corrupt echo"); exit(1); }
+    if status != 0 { print("native failure ", status); exit(1); }
     print(small, " ", large);
 }

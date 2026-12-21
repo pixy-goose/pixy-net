@@ -54,10 +54,42 @@ def delayed_reader(size):
             raise RuntimeError(proc.stdout.read())
 
 
+def corrupt(name, target):
+    # Damage exactly one non-final reply. Continue serving an unfixed client
+    # through normal exit so a hang or a disconnect cannot pass this test.
+    with socket.socket() as listener:
+        listener.settimeout(5)
+        listener.bind((HOST, 0))
+        listener.listen()
+        with child(name, str(listener.getsockname()[1])) as proc, listener.accept()[0] as peer:
+            peer.settimeout(5)
+            damaged = False
+            try:
+                for size, warmup, measured in [(32, 256, 5000), (65536, 16, 512)]:
+                    for i in range(warmup + measured):
+                        data = read_exact(peer, size)
+                        if size == target and i == warmup:
+                            data[-1] ^= 1
+                            damaged = True
+                        peer.sendall(data)
+            except (EOFError, ConnectionResetError, ConnectionAbortedError):
+                if not damaged:
+                    raise
+            code = proc.wait(5)
+            output = proc.stdout.read()
+            if not damaged or code != 1 or b"corrupt echo" not in output:
+                raise RuntimeError(f"{name} {target} bytes, exit {code}, output {output!r}")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["shutdown"]:
         for length in (8193, 65536, 131073, 524288):
             delayed_reader(length)
         print("delayed readers received the complete echo and EOF")
+    elif sys.argv[1:] == ["corruption"]:
+        for mode in ("client", "direct", "baseline"):
+            for length in (32, 65536):
+                corrupt(mode, length)
+        print("all three clients rejected corruption at both payload sizes")
     else:
-        sys.exit("expected shutdown")
+        sys.exit("expected shutdown or corruption")

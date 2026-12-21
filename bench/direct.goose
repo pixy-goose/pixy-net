@@ -16,9 +16,13 @@ extern "ws2_32" {
     fn WSACleanup() -> i32;
 }
 
-fn rounds(s: u64, tx: const u8[:], rx: u8[:], count: i64) -> i64 {
+fn rounds(s: u64, tx: u8[:], rx: u8[:], count: i64) -> i64 {
     let start = clock_ns();
     for i in count {
+        // Distinguish iterations and warmup from measurement.
+        tx[0] = i as! u8;
+        tx[1] = (i / 256) as! u8;
+        tx[2] = count as! u8;
         var sent = 0;
         while sent < tx.len {
             let n = send(s, tx[sent], (tx.len - sent) as i32, 0);
@@ -31,10 +35,9 @@ fn rounds(s: u64, tx: const u8[:], rx: u8[:], count: i64) -> i64 {
             assert(n > 0);
             got += n;
         }
+        if tx != rx { return -1; }
     }
-    let elapsed = clock_ns() - start;
-    assert(tx == rx);
-    elapsed
+    clock_ns() - start
 }
 
 fn main() {
@@ -55,10 +58,19 @@ fn main() {
     var tx: u8[65536] = [0; 65536];
     var rx: u8[65536] = [0; 65536];
     for i in tx.len { tx[i] = (i * 17 + 1) as! u8; }
-    rounds(s, tx[..32], rx[..32], 256);
-    let small = rounds(s, tx[..32], rx[..32], 5000);
-    rounds(s, tx, rx, 16);
-    let large = rounds(s, tx, rx, 512);
+    var small = -1;
+    var large = -1;
+    if rounds(s, tx[..32], rx[..32], 256) >= 0 {
+        small = rounds(s, tx[..32], rx[..32], 5000);
+    }
+    if small >= 0 && rounds(s, tx, rx, 16) >= 0 {
+        large = rounds(s, tx, rx, 512);
+    }
+    if large < 0 {
+        assert(closesocket(s) == 0 && WSACleanup() == 0);
+        print("corrupt echo");
+        exit(1);
+    }
     assert(shutdown(s, 1) == 0 && closesocket(s) == 0 && WSACleanup() == 0);
     print(small, " ", large);
 }
