@@ -1,5 +1,6 @@
 // The same nonblocking transport as PIXY. All timed client work is native C.
-#include "../native/windows.c"
+#include "../native/windows_common.c"
+#include "../native/windows_tcp.c"
 
 enum { IO_ERROR = -1, CORRUPT = -100 };
 

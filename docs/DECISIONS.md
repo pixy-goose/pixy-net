@@ -38,3 +38,16 @@ socket cycle times overlapped, so the choice rests on ABI correctness
 and isolation. A direct-DLL echo client later verified real IPv4 I/O
 using hand-declared address layouts and constants. See the
 [measurements](BENCHMARKS.md).
+
+## D006 Shared socket foundation
+
+**Accepted for PIXY-005.2.** Build the shared and TCP Windows sources in
+one Goose package. Keep Winsock types behind the native boundary. The
+foundation provides readiness, while TCP interprets connect completion
+and stream results. See [architecture](ARCHITECTURE.md#pixy-004-windows-tcp).
+
+PIXY-005.1 verified that distinct Goose root owners can specialize shared
+lifecycle functions. A C-only reference across separate packages failed
+to link. One package keeps the native dependencies explicit and the
+ticket generator unique. Its C sources compile together even when only
+some of its native calls are used. The existing TCP owner remains intact.

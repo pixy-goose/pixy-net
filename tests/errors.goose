@@ -94,6 +94,10 @@ fn main() {
     assert(late == 0 && shutdown_err == 10058);
     var other = tcp::Runtime {};
     assert(other.start() == 0 && !other.valid(listener));
+    // Both tables now have a live slot at the same index.
+    let foreign, foreign_err = other.listen(host, 0);
+    assert(foreign_err == 0 && foreign.index == listener.index);
+    assert(foreign.ticket != listener.ticket && !r.valid(foreign) && !other.valid(listener));
     assert(other.close(peer) == tcp::CLOSED && other.stop() == 0);
     assert(r.close(client) == 0 && r.close(client) == tcp::CLOSED);
     let stale, closed = r.send(client, "x", 100);

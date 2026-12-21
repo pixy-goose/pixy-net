@@ -38,7 +38,8 @@ The script writes `build/loopback.csv`. See [recorded elapsed times](../bench/re
 - Warm up with 16 large exchanges. Divide 32 MiB by elapsed seconds for
   512 measured exchanges. Count request bytes once, excluding reply bytes.
 
-PIXY and the matched C loop compile the same [Windows adapter](../native/windows.c).
+PIXY and the matched C loop compile the same [TCP adapter](../native/windows_tcp.c)
+and [shared Windows code](../native/windows_common.c).
 Both use nonblocking sockets, `select` on would-block, a five-second deadline
 per full send and another per exact receive. Both retry suffixes after
 short transfers. The [C harness](../bench/baseline.goose) handles arguments
