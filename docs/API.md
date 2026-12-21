@@ -1,0 +1,84 @@
+# TCP API for Goose v2026.6
+
+Use a local checkout and import `pixy_net` from the program's root file.
+The path is relative to that file. Build with `goose build` and MSVC on
+Windows x64. The package sidecar selects the Windows adapter and Ws2_32.
+
+```goose
+import pixy_net from "../pixy-net";
+
+fn main() {
+    var net = tcp::Runtime {};
+    let err = net.start();
+    if err != tcp::OK { print("startup failed ", err); return; }
+    defer {
+        let cleanup = net.stop();
+        if cleanup != tcp::OK { print("cleanup failed ", cleanup); }
+    }
+    let listener, status = net.listen("127.0.0.1", 0);
+    if status != tcp::OK { print("listen failed ", status); return; }
+    let port, result = net.local_port(listener);
+    if result == tcp::OK { print("listening on ", port); }
+}
+```
+
+## Ownership
+
+Use one local `tcp::Runtime` per owner. Start it once, check each result,
+close sockets promptly and stop the runtime on all return paths. A
+`tcp::Socket` is a copyable token. Copies share one lifetime. Reusing a
+closed slot does not revive old tokens. Treat fields as internal. Never
+copy runtime state, share it between workers or use the native ABI directly.
+An abort or process exit can skip `defer`. Handle expected failures as values.
+
+## Operations
+
+Calls below use Goose method syntax on a mutable runtime. Status is an
+`i32`. A pair returns the value first and status last. An unsuccessful
+open returns an invalid socket. Ports and byte counts use `i64`.
+
+| Call | Result and behavior |
+| --- | --- |
+| `start()` | Status. Acquires a Winsock startup reference. |
+| `listen(host, port, backlog = 128)` | Socket, status. Positive `i32` backlog. Port zero requests an ephemeral port. |
+| `local_port(s)` | Port, status. Available on listeners and streams. |
+| `connect(host, port, ms)` | Connected socket, status. Port 1–65535. |
+| `accept(listener, ms)` | New stream, status. Listener remains open. |
+| `send(s, src, ms)` | Count, status. One successful send at most. |
+| `send_all(s, src, ms)` | Count, status. Continue until all bytes have been submitted or an error occurs. |
+| `receive(s, dst, ms)` | Count, status. Returns as soon as bytes are available. |
+| `receive_exact(s, dst, ms)` | Count, status. Fill the destination or return the prefix and error. |
+| `shutdown_write(s)` | Status. Send FIN after pending data. Reading can continue. |
+| `valid(s)` | Boolean. Checks local ownership and lifetime only. |
+| `close(s)` | Status. On success releases the slot and invalidates every copy. |
+| `stop()` | Status. Attempts all live closes before releasing Winsock. On failure the runtime stays active for retry. |
+
+Pass numeric IPv4 or IPv6 text as `const u8[:]`. DNS, bracketed addresses,
+zone IDs and dual-stack listeners are outside this API. Use separate
+listeners for each family. TCP_NODELAY is enabled on streams.
+
+## Transfers and errors
+
+Timeouts are positive `i32` milliseconds. A synchronous call waits on
+nonblocking sockets. A full transfer uses one deadline across retries.
+Timer resolution and scheduling can affect elapsed time. Send takes
+`const u8[:]`, receive takes writable `u8[:]`. No buffer is retained.
+An empty slice succeeds with zero bytes on a valid stream. TCP carries
+bytes without message boundaries. A successful send confirms local
+acceptance only.
+
+| Status | Meaning |
+| --- | --- |
+| `tcp::OK` (0) | Success. Single transfers can return short counts. |
+| `tcp::INVALID` (−1) | Invalid address, port, backlog or timeout. |
+| `tcp::TIMEOUT` (−2) | Local wait budget expired. Inspect the count before retrying. |
+| `tcp::EOF` (−3) | Peer ended its write side. Consume any returned prefix first. |
+| `tcp::CLOSED` (−4) | Invalid, stale or foreign handle. |
+| `tcp::STATE` (−5) | Runtime state or socket kind is wrong for this operation. |
+| Positive | Native Winsock error code, including refused connections and resets. |
+
+After a partial write, retry only `src[count..]` if the error permits it.
+After a partial read, process `dst[..count]`. For a graceful exchange,
+finish sending, call `shutdown_write`, read through EOF and then close.
+See the runnable [server](../examples/echo_server.goose) and
+[client](../examples/echo_client.goose).

@@ -6,7 +6,14 @@
 - [x] Exercise IPv4, IPv6, timeout, refusal, stale handles and repeated cleanup.
 - [x] Run echo examples, failure cases, partial transfers and repeated cleanup tests.
 - [x] Compare latency and throughput with native C and record the methodology.
-- [ ] Verify the Windows workflow, document the API and update project status.
-- [ ] Push tested commits and open the implementation PR for independent review.
+- [x] Verify the Windows workflow, document the [API](API.md) and update [project status](PROJECT.md).
+- [x] Push tested commits and open [PR #2](https://github.com/pixy-goose/pixy-net/pull/2) for independent review.
 
-This milestone ends at review. No automatic merge or release.
+## Review checkpoint
+
+Both local build configurations passed. GitHub's first Windows checkout
+converted Goose sources to CRLF. Pinning LF in `.gitattributes` resolved
+the format failure. The test commands are in the [README](../README.md).
+The [benchmark report](BENCHMARKS.md) includes the observed variance.
+
+Next step is independent review. No automatic merge or release.

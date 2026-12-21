@@ -11,9 +11,12 @@ has been reviewed. All eight Goose v2026.6 samples cited in the audit
 passed on Windows x64. The audit's custom probes were temporary.
 The audit predates the Windows implementation.
 
-[PIXY-004](PIXY-004.md) demonstrated IPv4 and IPv6 loopback on Windows
-x64 using Goose v2026.6. Linux and macOS remain untested. Release scope
-and support for other platforms are **TBD**.
+[PIXY-004](PIXY-004.md) implements a [synchronous TCP API](API.md) on
+Windows x64 using Goose v2026.6. IPv4 and IPv6 loopback, reconnects,
+error handling and large transfers passed local tests. See the
+[measurements](BENCHMARKS.md) for the native C comparison. Independent
+review is pending. Linux and macOS remain untested. Release scope and
+support for other platforms are **TBD**.
 
 ## Design priorities
 

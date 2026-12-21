@@ -29,5 +29,14 @@ After the tests, run `.\build\echo_server.exe 9000` and then
 after echoing the stream. Omit the server port for an ephemeral port.
 The client checks the bytes and prints `Echo: Hello from PIXY Net`.
 
-See [project status](docs/PROJECT.md), [architecture](docs/ARCHITECTURE.md)
-and [benchmark notes](docs/BENCHMARKS.md).
+## Use the package
+
+In a program next to a `pixy-net` checkout, add
+`import pixy_net from "../pixy-net";` and build with
+`goose build path/to/program.goose --offline --cc msvc`. Adjust the
+relative import to point at the directory containing `pixy_net.goose`.
+
+See the [TCP API](docs/API.md) for timeouts, lifetime rules and partial
+results. [Benchmark notes](docs/BENCHMARKS.md) explain how to reproduce
+the three-client comparison. [Project status](docs/PROJECT.md) and
+[architecture](docs/ARCHITECTURE.md) track scope and remaining limitations.

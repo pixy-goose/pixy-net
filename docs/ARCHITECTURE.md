@@ -22,12 +22,20 @@ conversion, nonblocking Winsock operations and readiness waits. The
 See [D005](DECISIONS.md#d005-windows-tcp-backend). Future platforms
 need separate implementations and tests behind this boundary.
 
+Streams attempt I/O immediately. On `WSAEWOULDBLOCK` the adapter uses
+[select](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-select)
+on that socket. Connect watches both write and exception sets and reads
+`SO_ERROR`. Each transfer uses the caller's buffer and one absolute
+deadline, including retries. The [API](API.md) exposes partial progress.
+This synchronous model occupies the calling thread while it waits.
+Multiplexing multiple connections on one thread is outside PIXY-004.
+
 ## PIXY-002 feasibility audit
 
 Historical findings before PIXY-004. The current Windows implementation
 supersedes the audit's open question about socket I/O.
 
-**Goose can call native C on Windows x64. Socket I/O remains unverified.**
+**At audit time, native C calls worked on Windows x64. Socket I/O was unverified.**
 The installed [v2026.6 release][release] has no socket API in its 17
 [standard library sources][stdlib]. An offline check could not resolve
 `import net`. [Sample 35][server] ran 10 scripted requests using
@@ -153,10 +161,8 @@ uses a Python runner in the compiler source tree. PIXY's test harness is **TBD**
 
 ### Design choices open at the time of the audit
 
-**TBD** — Decide which modules can stand alone, whether to bind libraries
-directly or isolate platform details in C, and which dependencies the first
-use cases justify. Neither route has been tested with real sockets. Record
-accepted choices in the [decision log](DECISIONS.md).
+PIXY-002 left the platform boundary open. PIXY-004 subsequently exercised
+both routes with real sockets and recorded [D005](DECISIONS.md#d005-windows-tcp-backend).
 
 [release]: https://github.com/aardappel/goose/releases/tag/v2026.6
 [stdlib]: https://github.com/aardappel/goose/tree/v2026.6/stdlib
