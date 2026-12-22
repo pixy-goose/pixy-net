@@ -1,5 +1,71 @@
 # PIXY Net measurements
 
+## Windows timeout distribution
+
+Measure how long idle calls take to return on the [Windows setup](../README.md).
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark-timeouts.ps1 -Samples 200
+```
+
+The [Goose benchmark](../bench/timeouts.goose) compares public UDP
+`receive_from` with [direct Winsock waits](../bench/timeouts.c) on the
+same nonblocking IPv4 loopback socket. PIXY includes the initial receive
+attempt, deadline checks and any retries. Each native control makes one
+readiness call, isolating the wait. All three paths use the same QPC
+microsecond clock. Unexpected data, readiness or API errors fail the run.
+PIXY must return `TIMEOUT` with zero bytes and an unchanged buffer at
+or after its deadline.
+
+The program discards three warmup rounds per budget and rotates the
+starting method every round. Each CSV row contains one observation per
+method. The [script](../scripts/benchmark-timeouts.ps1) saves
+`build/timeouts.csv` and `build/timeout-summary.csv`. It sorts each series
+numerically and takes the nearest rank (one-based index
+`ceil(p × N / 100)`). CI runs a short functional check without a latency
+ceiling. Use the full run for percentile comparisons.
+
+### Observations
+
+Measured on 2026-12-22 at `0c1ccc4`, Windows x64 build 26300,
+AMD Ryzen 7 7435HS, Goose v2026.6 and MSVC 19.52.37029 with `-O2`.
+All figures are elapsed microseconds, including the requested wait.
+The [raw measurements](../bench/results/timeouts-windows-x64.csv)
+contain 200 samples per budget and method.
+
+| Budget | Method | p50 µs | p95 µs | p99 µs | Max µs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 ms | PIXY | 15714 | 16466 | 16966 | 17392 |
+| 1 ms | select | 15713 | 16552 | 16862 | 17010 |
+| 1 ms | WSAPoll | 15628 | 16573 | 16987 | 17309 |
+| 5 ms | PIXY | 15665 | 16606 | 17135 | 17493 |
+| 5 ms | select | 15604 | 16501 | 16697 | 16892 |
+| 5 ms | WSAPoll | 15710 | 16539 | 16888 | 17080 |
+
+The independent review of `2dfbdae` measured 1 ms medians of 15.658 ms
+for PIXY and 15.552 ms for native select over 50 trials. The new data
+show the same coarse wakeup behavior. No early return occurred in
+1,200 observations. The observed maximum depends on host scheduling
+and timer behavior and gives no upper bound for other runs.
+
+### Readiness alternatives
+
+[WSAPoll](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsapoll)
+showed no consistent improvement over
+[select](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-select).
+A separate local C experiment reused an FD_READ event and a
+[high-resolution waitable timer](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw).
+It blocked on both handles with `WaitForMultipleObjects`, rechecking the
+absolute deadline after a timer wake. Over 200 idle waits per budget its
+medians were 1.563 ms and 5.314 ms. Two queued datagrams also signaled
+the event. This experiment excluded the Goose API, timer creation and
+event registration. It did not test write readiness, TCP or failure races.
+
+The experiment changes [socket notification state](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsaeventselect)
+and requires additional handle ownership, event reset and cleanup.
+The production adapter retains its single-socket waits. It neither spins
+nor changes the system timer resolution. See [deadline semantics](API.md#udp-datagrams).
+
 ## UDP loopback comparison
 
 Run the [UDP benchmark](../scripts/benchmark-udp.ps1) in PowerShell with

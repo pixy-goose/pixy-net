@@ -68,3 +68,10 @@ status, the available receive prefix and source information. A single
 borrowed destination saves an extra copy but cannot recover the discarded
 suffix. See [API semantics](API.md#udp-datagrams) and
 [architecture](ARCHITECTURE.md#windows-udp).
+
+The review retained the shared `select` implementation. The
+[timeout measurements](BENCHMARKS.md#windows-timeout-distribution)
+found similar wakeup latency with WSAPoll. A timer and event combination
+would require a new notification lifecycle. Keep one absolute deadline,
+no spin loop and no system timer changes. A higher-resolution backend
+remains **TBD**.

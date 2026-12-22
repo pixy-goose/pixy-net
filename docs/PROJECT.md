@@ -38,7 +38,11 @@ on Windows x64. The feature branch starts at `674aa26` after
 [PR #6](https://github.com/pixy-goose/pixy-net/pull/6). It supports
 numeric IPv4 and IPv6, immediate attempts and bounded waits. See
 [loopback measurements](BENCHMARKS.md#udp-loopback-comparison).
-Independent review and merge approval remain open.
+[PR #7](https://github.com/pixy-goose/pixy-net/pull/7) addresses the
+[four independent review findings](PIXY-005.3.md#independent-review-and-resolutions).
+The Windows stress suites passed. Short idle waits remain subject to
+[Windows scheduling latency](BENCHMARKS.md#windows-timeout-distribution).
+Merge approval remains open.
 
 ## Design priorities
 

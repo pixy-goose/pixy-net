@@ -54,10 +54,16 @@ records the trade-offs.
 The [owner helpers](../native/owner.goose) specialize at compile time for
 each root type. Each runtime has a free list, an active flag, a secondary
 cleanup error and a table sized to peak occupancy. A fresh process-wide
-ticket guards each adopted slot. A failed close leaves the slot live for
-retry. Failed bind rollback can retain a slot without returning its token.
-Each successful startup holds a Winsock reference independent of the other
-owners.
+ticket guards each adopted slot. Each successful startup holds a Winsock
+reference independent of the other owners.
+
+The slot layout stays fixed. Free slots have ticket zero and use `next`
+as the free-list link. Owned slots have a nonzero ticket and reuse that
+field for their state. A normal socket uses −1 and one retained after
+a failed rollback uses `CLEANUP_ONLY` (−2). Public validation checks the
+ticket and excludes cleanup-only slots. Stop visits both occupied states,
+attempts all closes and preserves failed slots for retry. Only a successful
+close clears the ticket and links the slot back into the free list.
 
 The [UDP adapter](../native/windows_udp.c) shares address parsing, exclusive
 bind setup, nonblocking mode, startup, close, rollback, port lookup, clock

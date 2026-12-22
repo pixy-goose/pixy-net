@@ -12,10 +12,55 @@ is provisional pending review.
 - [x] Support immediate attempts, bounded waits and explicit truncation.
 - [x] Exercise native faults, ownership, rollback, interoperation and stress.
 - [x] Compare against direct Winsock and rerun TCP regressions.
-- [ ] Obtain independent review and explicit merge approval.
+- [x] Review `2dfbdae` independently and address all four findings.
+- [ ] Obtain explicit approval to merge [PR #7](https://github.com/pixy-goose/pixy-net/pull/7).
 
 See the [API](API.md#udp-datagrams), [architecture](ARCHITECTURE.md#windows-udp)
 and [decision record](DECISIONS.md#d007-windows-udp).
+
+## Independent review and resolutions
+
+The engineering review of `2dfbdae` recommended approval with one Medium
+and three Low findings. No Critical or High findings were reported.
+
+1. **Medium — short Windows waits.** The [new timeout benchmark](BENCHMARKS.md#windows-timeout-distribution)
+   reproduces the coarse return latency in direct Winsock. The API now
+   explains what a deadline guarantees. Keep absolute deadlines and
+   blocking readiness waits without changing system timer resolution.
+2. **Low — native parsing errors.** The [shared parser](../native/windows_common.c)
+   distinguishes malformed input from [InetPtonA failures](https://learn.microsoft.com/en-us/windows/win32/api/ws2tcpip/nf-ws2tcpip-inet_pton).
+   An injected IPv4 error 10047 and IPv6 error 10014 now survive TCP open,
+   UDP bind and endpoint conversion. Malformed text still returns −1 with
+   a stale last error. Subsequent valid parses succeed.
+3. **Low — retained rollback sockets.** The [owner](../native/owner.goose)
+   marks retained slots cleanup-only without enlarging them. The
+   [TCP](../tests/errors.goose) and [UDP](../tests/udp_lifetime.goose)
+   tests reconstructed exact tokens and reproduced the defect before
+   the fix. They now require rejection on every public socket operation.
+   An injected close error 10038 leaves the retained slot inaccessible
+   while stop closes its sibling. Retry frees the port, clears the cleanup
+   error and permits safe reuse.
+4. **Low — scoped IPv6 replies.** The [native mock](../tests/native_checks.c)
+   now inspects family, all 16 address bytes, scope, port, address length,
+   payload length and binary contents on both the initial send and retry.
+   Seven isolated mutations of the adapter each failed the new check.
+   A real scoped network remains untested.
+
+### Revision verification
+
+The commands below passed locally on Windows x64 with the sources at
+`0c1ccc4`. Both six-pass stress runs exercised IPv4 and IPv6 without
+skips. All 48 handle sample pairs matched across 2,400 TCP and 2,400
+UDP cycles. All 18 TCP and 120 UDP benchmark rows completed. The six
+TCP and twelve UDP fault cases failed as intended. Independent
+recalculation verified all 24 timeout statistics from 1,200 observations.
+
+Additional local review probes confirmed that reconstructed UDP tokens
+now return `CLOSED`, the injected native parser code survives both
+address families, and the scoped destination reaches the outgoing call.
+These separate probes also passed 832 guarded datagram cases, 242 native
+guard-page cases, 600 concurrent runtime cycles and 26 damaged or
+misdirected benchmark reply cases.
 
 ## Verification
 
@@ -29,7 +74,10 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/test.ps1 -
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/test.ps1 -Optimized -Stress
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark.ps1 -Trials 6
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark-udp.ps1 -Trials 6
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark-timeouts.ps1 -Samples 200
 ```
+
+### Original implementation
 
 Verified locally on 2026-12-22 with the sources at `1827e31`, Windows
 x64 build 26300, Goose v2026.6 (runtime `7dae532b125a`) and MSVC

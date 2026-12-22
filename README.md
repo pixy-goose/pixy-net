@@ -51,6 +51,7 @@ relative import to point at the directory containing `pixy_net.goose`.
 
 See the [TCP and UDP API](docs/API.md) for timeouts, lifetime rules and partial
 results. [Benchmark notes](docs/BENCHMARKS.md) explain how to reproduce
-the TCP comparison and [UDP trials](docs/BENCHMARKS.md#udp-loopback-comparison).
+the TCP comparison, [UDP trials](docs/BENCHMARKS.md#udp-loopback-comparison)
+and [idle timeout distributions](docs/BENCHMARKS.md#windows-timeout-distribution).
 [Project status](docs/PROJECT.md) and
 [architecture](docs/ARCHITECTURE.md) track scope and remaining limitations.

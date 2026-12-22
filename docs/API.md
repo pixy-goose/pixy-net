@@ -37,6 +37,15 @@ closed slot does not revive old tokens. Treat fields as internal. Never
 copy runtime state, share it between workers or use the native ABI directly.
 An abort or process exit can skip `defer`. Handle expected failures as values.
 
+For either protocol, a failed open whose rollback also fails leaves a
+cleanup-only slot. Public socket operations reject it with `CLOSED` and
+`valid` returns false, even for a token with the exact index and ticket.
+Only `stop()` retries that close. Check `cleanup_error()` for the secondary
+failure. A successful stop clears it.
+
+Both protocols return `INVALID` for malformed numeric text and the original
+Winsock status for a native address conversion failure.
+
 ## Operations
 
 TCP calls below use Goose method syntax on a mutable runtime. Status is an
@@ -139,7 +148,17 @@ for replies. Scoped networks have only been simulated.
 Timeouts use `i32` milliseconds. Zero requests one immediate nonblocking
 attempt. A positive value gives one synchronous wait budget across all
 retries. Checks use a monotonic microsecond clock before each attempt.
-Scheduling can delay a return. Counts are `i64` and status is `i32`.
+After a late readiness wake, an expired call returns `TIMEOUT` before
+another receive can consume the queued packet. A successful attempt
+started in time keeps its result. Counts are `i64` and status is `i32`.
+
+**Short waits on Windows.** The deadline limits when attempts can start.
+Timer granularity and thread scheduling can delay the return. On the
+[measured system](BENCHMARKS.md#windows-timeout-distribution), idle
+1 ms and 5 ms receives both took about 15.7 ms at the median. The same
+caveat applies to TCP waits through the shared readiness helper.
+Use zero-timeout UDP calls when an existing event loop already controls
+when to try. Avoid continuously polling an idle socket.
 
 | Status | Meaning |
 | --- | --- |
