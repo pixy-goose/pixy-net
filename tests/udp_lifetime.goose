@@ -54,6 +54,8 @@ fn invalid() {
 fn rollback() {
     var r = udp::Runtime {};
     assert(r.start() == 0);
+    let previous, opened = r.bind("127.0.0.1", 0);
+    assert(opened == 0 && r.close(previous) == 0);
     var raw:     u64 = 0;
     var cleanup: i32 = 0;
     var port:    i32 = 0;
@@ -61,10 +63,30 @@ fn rollback() {
     assert(pixy_native::port(raw, port) == 0 && port > 0);
     let failed, err = socket_detail::complete_open(r, udp::Socket {}, raw, false, 10022, 10055);
     assert(err == 10022 && !r.valid(failed) && r.live == 1 && r.cleanup_error() == 10055);
+    let i = previous.index;
+    let hidden = udp::Socket { i, r.slots[i].ticket };
+    assert(!r.valid(previous) && !r.valid(hidden));
+    let target, parsed = udp::endpoint("127.0.0.1", port);
+    assert(parsed == 0);
+    var buf: u8[1] = [42];
+    let tx, a = r.send_to(hidden, target, "x", 0);
+    let rx, peer, b = r.receive_from(hidden, buf, 0);
+    let none, c = r.local_port(hidden);
+    assert(tx == 0 && rx == 0 && peer.family == 0 && none == 0 && buf[0] == 42);
+    assert(a == udp::CLOSED && b == udp::CLOSED && c == udp::CLOSED);
+    assert(r.close(hidden) == udp::CLOSED && r.live == 1);
+
+    let sibling, ok = r.bind("127.0.0.1", 0);
+    assert(ok == 0 && r.live == 2);
+    r.slots[i].raw = (-1) as! u64; // INVALID_SOCKET forces WSAENOTSOCK.
+    assert(r.stop() == 10038 && r.live == 1 && !r.valid(sibling));
+    assert(!r.valid(hidden) && r.close(hidden) == udp::CLOSED && r.cleanup_error() == 10055);
+    r.slots[i].raw = raw;
     assert(r.stop() == 0 && r.live == 0 && r.cleanup_error() == 0);
     assert(r.start() == 0);
     let rebound, status = r.bind("127.0.0.1", port);
-    assert(status == 0 && r.valid(rebound) && r.stop() == 0);
+    assert(status == 0 && rebound.index == i && r.valid(rebound) && !r.valid(hidden));
+    assert(r.stop() == 0);
 }
 
 fn exercise(host: const u8[:], family: i32, limit: i64) {

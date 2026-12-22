@@ -6,6 +6,11 @@ const OK = 0;
 const CLOSED = -4;
 const STATE = -5;
 
+// A free slot has ticket zero and uses next as its free-list link.
+// Owned slots keep a nonzero ticket for stop(). Their unused link holds
+// either -1 (public) or CLEANUP_ONLY, outside the free-list index range.
+const CLEANUP_ONLY = -2;
+
 struct Slot { raw: u64, ticket: i64, listener: bool, next: i64 }
 
 fn start<R>(r: R&) -> i32 {
@@ -17,7 +22,7 @@ fn start<R>(r: R&) -> i32 {
 
 fn valid<R, S>(r: R&, s: S) -> bool {
     r.active && s.ticket != 0 && s.index >= 0 && s.index < r.slots.len &&
-        r.slots[s.index].ticket == s.ticket
+        r.slots[s.index].ticket == s.ticket && r.slots[s.index].next != CLEANUP_ONLY
 }
 
 fn release<R>(r: R&, index: i64) -> i32 {
@@ -57,7 +62,8 @@ fn complete_open<R, S>(r: R&, empty: S, raw: u64, listener: bool, err: i32, clea
         if cleanup == OK { return empty, err; }
         if r.rollback == OK { r.rollback = cleanup; }
     }
-    let slot = Slot { raw, pixy_native::ticket(), listener, -1 };
+    var slot = Slot { raw, pixy_native::ticket(), listener, -1 };
+    if err != OK { slot.next = CLEANUP_ONLY; }
     var i = r.free;
     if i < 0 {
         i = r.slots.len;
