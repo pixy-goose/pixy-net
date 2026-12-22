@@ -98,7 +98,33 @@ fn main() {
     let foreign, foreign_err = other.listen(host, 0);
     assert(foreign_err == 0 && foreign.index == listener.index);
     assert(foreign.ticket != listener.ticket && !r.valid(foreign) && !other.valid(listener));
+    let other_port, other_port_err = other.local_port(foreign);
+    assert(other_port_err == 0 && other_port > 0);
+    let other_client, other_connect_err = other.connect(host, other_port, 2000);
+    assert(other_connect_err == 0 && other.valid(other_client));
+    let other_peer, other_accept_err = other.accept(foreign, 2000);
+    assert(other_accept_err == 0 && other.valid(other_peer));
     assert(other.close(peer) == tcp::CLOSED && other.stop() == 0);
+    assert(other.live == 0);
+    assert(!other.valid(foreign) && !other.valid(other_client) && !other.valid(other_peer));
+    assert(other.close(foreign) == tcp::CLOSED);
+    assert(other.close(other_client) == tcp::CLOSED && other.close(other_peer) == tcp::CLOSED);
+
+    // The original client has already shut down its write side.
+    let reply_sent, reply_send_err = r.send_all(peer, "reply", 2000);
+    assert(reply_sent == 5 && reply_send_err == 0);
+    let reply_received, reply_receive_err = r.receive_exact(client, buf[..5], 2000);
+    assert(reply_received == 5 && reply_receive_err == 0 && buf[..5] == "reply");
+
+    let fresh_client, fresh_connect_err = r.connect(host, port, 2000);
+    assert(fresh_connect_err == 0);
+    let fresh_peer, fresh_accept_err = r.accept(listener, 2000);
+    assert(fresh_accept_err == 0);
+    let fresh_sent, fresh_send_err = r.send_all(fresh_client, "fresh", 2000);
+    assert(fresh_sent == 5 && fresh_send_err == 0);
+    let fresh_received, fresh_receive_err = r.receive_exact(fresh_peer, buf[..5], 2000);
+    assert(fresh_received == 5 && fresh_receive_err == 0 && buf[..5] == "fresh");
+
     assert(r.close(client) == 0 && r.close(client) == tcp::CLOSED);
     let stale, closed = r.send(client, "x", 100);
     assert(stale == 0 && closed == tcp::CLOSED);
