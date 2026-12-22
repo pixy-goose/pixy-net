@@ -54,6 +54,13 @@ static int fail_with(int error) {
     return SOCKET_ERROR;
 }
 
+// Exercise both documented InetPtonA failure modes without a provider change.
+static int parse_error;
+static int fake_pton(int family, const char *text, void *out) {
+    if (parse_error) return fail_with(parse_error);
+    return InetPtonA(family, text, out);
+}
+
 // Make the second call succeed and supply a scoped IPv6 source.
 static int fake_recvfrom(SOCKADDR *addr, int *len) {
     if (*len < (int)sizeof(SOCKADDR_IN6)) return fail_with(WSAEFAULT);
@@ -80,6 +87,8 @@ static int fake_recvfrom(SOCKADDR *addr, int *len) {
 #define recv(s,p,n,f) try_io()
 #define accept(s,a,n) ((SOCKET)try_io())
 #define connect(s,a,n) try_io()
+#undef InetPtonA
+#define InetPtonA fake_pton
 #include "../native/windows_common.c"
 #include "../native/windows_tcp.c"
 #define sendto(s,p,n,f,a,l) try_io()
@@ -94,6 +103,29 @@ int32_t check_slice(bytes src, bytes dst, int32_t *count, uint64_t *token) {
     *count = 4;
     *token = 0x1234567887654321ULL;
     return -1234;
+}
+
+static int parse_checks(void) {
+    bytes valid[] = {{(uint8_t *)"127.0.0.1", 9}, {(uint8_t *)"::1", 3}};
+    bytes invalid[] = {{(uint8_t *)"999.0.0.1", 9}, {(uint8_t *)":::", 3}};
+    int errors[] = {WSAEAFNOSUPPORT, WSAEFAULT};
+    for (int i = 0; i < 2; ++i) {
+        uint8_t data[16];
+        bytes ip = {data, sizeof data};
+        int32_t family = 0, cleanup = 0;
+        uint64_t raw = 0;
+        parse_error = errors[i];
+        CHECK(px_udp_endpoint(valid[i], ip, &family) == errors[i]);
+        CHECK(px_udp_bind(valid[i], 0, &raw, &cleanup) == errors[i]);
+        CHECK(px_open(valid[i], 0, 1, 0, &raw, &cleanup) == errors[i]);
+        CHECK(!family && !raw && !cleanup);
+        parse_error = 0;
+        // Malformed input must never report a stale last error.
+        WSASetLastError(errors[i]);
+        CHECK(px_udp_endpoint(invalid[i], ip, &family) == INVALID_INPUT);
+        CHECK(!px_udp_endpoint(valid[i], ip, &family) && family == (i ? 6 : 4));
+    }
+    return 0;
 }
 
 static int udp_checks(void) {
@@ -176,6 +208,8 @@ static int udp_checks(void) {
 }
 
 int32_t native_checks(void) {
+    int line = parse_checks();
+    if (line) return line;
     uint8_t value = 0;
     bytes buf = { &value, 1 };
     uint64_t peer = 0;
