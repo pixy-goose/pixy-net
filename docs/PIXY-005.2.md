@@ -34,3 +34,17 @@ only a header constant changed the observed first ticket from 1 to 42 in
 the package, debug harness and C benchmark builds. When building outside
 these scripts, use a fresh `GOOSE_HOME` after changing included C files or
 headers.
+
+### TCP runtime isolation
+
+The [TCP error suite](../tests/errors.goose) opens a live IPv4 loopback
+connection in each of two runtimes. It checks that stopping one runtime
+invalidates its listener and both connected handles. The surviving runtime
+must transfer a reply on its existing connection, accept a fresh connection
+on its existing listener, transfer data on the new connection and stop
+with zero live sockets.
+
+The controller recorded exit code 0 for both the debug and optimized
+Windows x64 [stress suites](PIXY-004.md#revision-verification) on tree
+`ce29fe06680b12d86415e045b1af311cbaf95f95`. IPv6 loopback coverage is
+unconfirmed because the smoke suite permits an IPv6 skip.

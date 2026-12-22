@@ -20,6 +20,8 @@ The [seven review revisions](PIXY-004.md) merged in
 [PIXY-005.2](PIXY-005.2.md) extracted the shared Windows socket foundation
 and passed local regression tests. TCP's public interface and ownership
 model are unchanged. The extraction awaits review.
+The [TCP runtime isolation regression](PIXY-005.2.md#tcp-runtime-isolation)
+passed the debug and optimized stress suites on Windows x64.
 Linux and macOS remain untested. Release scope and support for other
 platforms are **TBD**.
 
