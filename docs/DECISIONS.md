@@ -51,3 +51,20 @@ lifecycle functions. A C-only reference across separate packages failed
 to link. One package keeps the native dependencies explicit and the
 ticket generator unique. Its C sources compile together even when only
 some of its native calls are used. The existing TCP owner remains intact.
+
+## D007 Windows UDP
+
+**Proposed for PIXY-005.3, implemented for review.** Keep protocol-specific
+Goose root owners and a shared, specialized [socket lifecycle](../native/owner.goose).
+Continue [D006](#d006-shared-socket-foundation) with one Windows package
+and a separate UDP translation unit. This compiles both adapters for
+single-protocol programs and keeps one ticket generator. No new runtime
+dependency is required.
+
+Use fixed binary endpoints so callers can parse destinations once and
+reply without text formatting. Expose one-datagram operations with an
+immediate mode and a bounded wait. UDP preserves the native message-size
+status, the available receive prefix and source information. A single
+borrowed destination saves an extra copy but cannot recover the discarded
+suffix. See [API semantics](API.md#udp-datagrams) and
+[architecture](ARCHITECTURE.md#windows-udp).

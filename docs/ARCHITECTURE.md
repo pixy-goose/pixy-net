@@ -43,6 +43,38 @@ borrowed sub-slices, guarded writes and scalar outputs across the ABI.
 This synchronous model occupies the calling thread while it waits.
 Multiplexing multiple connections on one thread is outside PIXY-004.
 
+## Windows UDP
+
+The [Goose entry point](../pixy_net.goose) imports the [UDP module](../udp.goose).
+It has its own root owner, token type and endpoint value. A caller can
+use either transport independently. One package builds the shared and
+protocol-specific C sources and links Winsock. [D007](DECISIONS.md#d007-windows-udp)
+records the trade-offs.
+
+The [owner helpers](../native/owner.goose) specialize at compile time for
+each root type. Each runtime has a free list, an active flag, a secondary
+cleanup error and a table sized to peak occupancy. A fresh process-wide
+ticket guards each adopted slot. A failed close leaves the slot live for
+retry. Failed bind rollback can retain a slot without returning its token.
+Each successful startup holds a Winsock reference independent of the other
+owners.
+
+The [UDP adapter](../native/windows_udp.c) shares address parsing, exclusive
+bind setup, nonblocking mode, startup, close, rollback, port lookup, clock
+and readiness with TCP. Only UDP interprets empty messages, truncation and
+source addresses. Each send or receive crosses the [ABI](../native/abi.goose)
+once. The adapter widens milliseconds before scaling and carries one
+absolute deadline through would-block retries. A zero budget bypasses
+the clock and wait. A positive budget rechecks expiry after each wait.
+A successful attempt consumes or submits one message. There is no
+full-transfer loop, EOF or write shutdown for UDP.
+
+The caller lends a payload slice directly to Winsock. Endpoint conversion
+uses 16 address bytes and scalar fields, keeping native address layouts
+inside C. The adapter uses stack-local socket addresses, copies no payload
+into a staging buffer and holds no references after return. The
+[verification record](PIXY-005.3.md) covers the Goose and Windows boundaries.
+
 ## PIXY-002 feasibility audit
 
 Historical findings before PIXY-004. The current Windows implementation

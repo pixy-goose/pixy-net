@@ -1,7 +1,8 @@
-# TCP API for Goose v2026.6
+# PIXY Net API for Goose v2026.6
 
 Use a local checkout and import `pixy_net` from the program's root file.
-The path is relative to that file. Build with `goose build` and MSVC on
+See [UDP datagrams](#udp-datagrams) for the datagram API. The TCP example
+below uses a path relative to that file. Build with `goose build` and MSVC on
 Windows x64. The package sidecar selects the Windows adapter and Ws2_32.
 
 ```goose
@@ -29,7 +30,7 @@ fn main() {
 
 ## Ownership
 
-Use one local `tcp::Runtime` per owner. Start it once, check each result,
+For TCP, use one local `tcp::Runtime` per owner. Start it once, check each result,
 close sockets promptly and stop the runtime on all return paths. A
 `tcp::Socket` is a copyable token. Copies share one lifetime. Reusing a
 closed slot does not revive old tokens. Treat fields as internal. Never
@@ -38,7 +39,7 @@ An abort or process exit can skip `defer`. Handle expected failures as values.
 
 ## Operations
 
-Calls below use Goose method syntax on a mutable runtime. Status is an
+TCP calls below use Goose method syntax on a mutable runtime. Status is an
 `i32`. A pair returns the value first and status last. An unsuccessful
 open returns an invalid socket. Ports and byte counts use `i64`.
 
@@ -105,3 +106,63 @@ If delivery matters, exchange an application acknowledgement before the
 receiver closes its write side. Bound the wait and handle timeout or reset.
 See the runnable [server](../examples/echo_server.goose) and
 [client](../examples/echo_client.goose).
+
+## UDP datagrams
+
+Use a local `udp::Runtime` and copyable `udp::Socket` tokens. Each runtime
+owns its own slots. The same [ownership rules](#ownership) apply to
+UDP, including checking `cleanup_error()` after a failed bind or startup
+and retrying `stop()` on cleanup failure. TCP and UDP use distinct types.
+Only the owning runtime can operate on a live token. Close and successful
+stop invalidate all copies.
+
+| Call | Result and behavior |
+| --- | --- |
+| `r.start()`, `r.stop()`, `r.close(s)` | Status. Stop attempts all remaining closes before releasing Winsock. |
+| `r.valid(s)`, `r.cleanup_error()` | Lifetime check and first secondary cleanup failure, respectively. |
+| `r.bind(host, port)` | Socket, status. Numeric IPv4 or IPv6, port 0–65535. Use zero for an ephemeral port. Bind senders too. |
+| `r.local_port(s)` | Assigned port as `i64`, status. |
+| `udp::endpoint(host, port)` | Reusable destination, status. Numeric address, port 1–65535. |
+| `r.send_to(s, peer, src, ms)` | Count, status. Submit one datagram from `const u8[:]`, including an empty slice. |
+| `r.receive_from(s, dst, ms)` | Count, sender, status. Consume at most one datagram into writable `u8[:]`. |
+
+Hosts are `const u8[:]` and port arguments are `i64`. Bind separate sockets
+for each family. Supply an endpoint of the matching family. Parse it once
+outside a loop or pass a received endpoint directly to `send_to`. The
+[echo example](../examples/udp_echo.goose) replies to several senders.
+A `udp::Endpoint` stores `family` (4 or 6), `port` in host byte order,
+`scope` (IPv6 scope ID) and `ip` (16 network-order octets, IPv4 first
+four with zero padding). It owns its bytes. Numeric input excludes
+brackets and zone suffixes. The adapter preserves a received IPv6 scope
+for replies. Scoped networks have only been simulated.
+
+Timeouts use `i32` milliseconds. Zero requests one immediate nonblocking
+attempt. A positive value gives one synchronous wait budget across all
+retries. Checks use a monotonic microsecond clock before each attempt.
+Scheduling can delay a return. Counts are `i64` and status is `i32`.
+
+| Status | Meaning |
+| --- | --- |
+| `udp::OK` (0) | A send accepted the full packet locally. On receive, zero bytes means a real empty datagram. |
+| `udp::INVALID` (−1) | Invalid numeric address, port, endpoint shape or negative timeout. |
+| `udp::TIMEOUT` (−2) | Wait budget expired before a successful attempt. |
+| `udp::CLOSED` (−4) | Invalid, stale or foreign socket token. |
+| `udp::STATE` (−5) | Runtime is in the wrong state. |
+| `udp::SHORT_SEND` (−6) | Unexpected short native send. The returned count is the native result. No suffix is sent. |
+| `udp::WOULD_BLOCK` (10035) | Immediate attempt could not proceed. |
+| `udp::MESSAGE_SIZE` (10040) | Oversized send or a truncated receive. |
+| Other positive | Winsock error, including a possible 10054 after an ICMP port unreachable. |
+
+A [send](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-sendto)
+above 65,507 bytes for IPv4 or 65,527 for IPv6 is rejected with count zero.
+A provider or path can impose a smaller limit. No automatic fragmentation
+into multiple messages or application retry is attempted. UDP provides
+no delivery, order or duplicate-suppression guarantee.
+
+A truncated [receive](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-recvfrom)
+returns the copied prefix length, the sender when supplied by Winsock and
+`MESSAGE_SIZE`. The rest of that packet is discarded. A zero-capacity
+destination consumes a nonempty packet with count zero and `MESSAGE_SIZE`.
+Use a large enough buffer when the entire payload matters. A sender with
+family zero is unavailable. Other receive failures return count zero and
+an empty endpoint. No caller buffer is retained.

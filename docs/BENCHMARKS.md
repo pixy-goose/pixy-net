@@ -1,4 +1,58 @@
-# PIXY-004 measurements
+# PIXY Net measurements
+
+## UDP loopback comparison
+
+Run the [UDP benchmark](../scripts/benchmark-udp.ps1) in PowerShell with
+the [Windows prerequisites](../README.md).
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark-udp.ps1 -Trials 6
+```
+
+Measured 2026-12-22 on an AMD Ryzen 7 7435HS, Windows x64 build 26300,
+Goose v2026.6 and MSVC 19.52.37029 with `-O2`. The [runner](../bench/udp.py)
+alternated [PIXY](../bench/udp_bench.goose) and [C](../bench/udp_bench.c)
+order across six trials. Every client run used its own bound loopback
+socket and a fresh process running the same [Goose echo server](../examples/udp_echo.goose).
+One request was outstanding at a time. Both clients used exclusive binds,
+nonblocking Winsock, the same QPC clock and readiness helper, and separate
+five-second budgets for send and receive. The C loop calls Winsock directly
+with a prebuilt socket address. The PIXY loop uses the public UDP API and a
+preparsed endpoint. Buffers are reused in both.
+
+Each size had 128 warmup and 2,000 measured exchanges per trial. Both
+clients tagged every packet with the iteration and phase, compared the
+entire echo and checked the sender IP, scope and port. Timers included
+these checks and excluded setup, warmup and teardown. Before timing,
+both clients rejected a flipped last byte on the first measured echo at
+every size and a valid payload from a wrong port at 1,200 bytes. The 12
+negative controls ran on IPv4 and required the corruption diagnostic.
+
+Values are medians of six trials. The RTT columns show mean round-trip
+microseconds per trial with the trial range in parentheses. Rates count
+both directions. For elapsed time in seconds, divide 4,000 datagrams by
+elapsed time and multiply the rate by payload bytes divided by 1,048,576
+to get MiB/s. The [recorded CSV](../bench/results/udp-windows-x64.csv)
+contains all 120 elapsed times and derived rates. The script writes
+`build/udp.csv`.
+
+| IP | Bytes | PIXY µs | C µs | PIXY datagrams/s | C datagrams/s | PIXY MiB/s | C MiB/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 32 | 28.78 (28.41–29.18) | 28.85 (28.23–29.02) | 69487 | 69319 | 2.12 | 2.12 |
+| 4 | 256 | 29.54 (28.87–30.47) | 28.93 (28.60–30.14) | 67720 | 69126 | 16.53 | 16.88 |
+| 4 | 1200 | 29.56 (29.05–30.11) | 29.43 (28.75–30.73) | 67669 | 67956 | 77.44 | 77.77 |
+| 4 | 8192 | 31.98 (30.93–33.98) | 31.63 (31.05–32.58) | 62538 | 63228 | 488.58 | 493.97 |
+| 4 | 32768 | 39.12 (38.17–40.96) | 38.52 (37.07–39.73) | 51131 | 51927 | 1597.84 | 1622.71 |
+| 6 | 32 | 29.78 (28.74–33.38) | 29.42 (28.35–30.73) | 67158 | 67989 | 2.05 | 2.08 |
+| 6 | 256 | 30.16 (29.07–32.97) | 29.17 (28.85–31.13) | 66369 | 68569 | 16.20 | 16.74 |
+| 6 | 1200 | 29.88 (29.15–34.21) | 30.08 (28.98–34.91) | 66934 | 66492 | 76.60 | 76.09 |
+| 6 | 8192 | 32.49 (31.73–38.10) | 32.45 (31.47–38.77) | 61561 | 61648 | 480.94 | 481.62 |
+| 6 | 32768 | 38.79 (38.28–55.87) | 38.30 (37.35–47.11) | 51565 | 52226 | 1611.42 | 1632.07 |
+
+All trial ranges overlap between clients. The rates describe serialized
+loopback echo traffic and exclude protocol headers. They do not establish
+a speed advantage, link capacity, saturation throughput or tail latency.
+The TCP throughput calculation below counts only one direction.
 
 ## TCP loopback comparison
 
