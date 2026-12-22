@@ -24,6 +24,11 @@ model are unchanged. The extraction merged in
 Linux and macOS remain untested. Release scope and support for other
 platforms are **TBD**.
 
+The [native regression test](../tests/native_checks.c) checks that the
+Windows TCP adapter returns `WSAENETDOWN` from the shared readiness
+helper when `select()` fails after `recv()` would block, with zero bytes
+transferred and a single receive attempt.
+
 ## Design priorities
 
 - **Performance** — Identify the workloads that matter and measure their cost.

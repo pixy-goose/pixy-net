@@ -13,8 +13,12 @@ static int attempts, short_wait;
 
 static int exceptional, pending_error, error_queries;
 static int read_set, write_set, exception_set;
+static int fail_select;
+
+static int fail_with(int error);
 
 static int fake_select(fd_set *rd, fd_set *wr, fd_set *ex, const struct timeval *tv) {
+    if (fail_select) return fail_with(WSAENETDOWN);
     read_set = rd && rd->fd_count == 1;
     write_set = wr && wr->fd_count == 1;
     exception_set = ex && ex->fd_count == 1;
@@ -94,6 +98,18 @@ int32_t native_checks(void) {
     CHECK(px_accept(1, limit, &peer, &cleanup) == DEADLINE);
     CHECK(px_open(host, 1, 0, limit, &peer, &cleanup) == DEADLINE);
     CHECK(!attempts && !count && !peer);
+
+    // A failed readiness wait returns its error without retrying recv.
+    int last_error = WSAGetLastError();
+    ticks -= 10;
+    fail_select = 1;
+    int32_t receive_error = px_receive(1, buf, limit, &count);
+    int receive_attempts = attempts;
+    fail_select = 0;
+    ticks = limit * 10;
+    attempts = 0;
+    WSASetLastError(last_error);
+    CHECK(receive_error == WSAENETDOWN && count == 0 && receive_attempts == 1);
 
     // 777 us left when the socket blocks. Late readiness cannot start I/O.
     ticks -= 7780;
