@@ -1,4 +1,4 @@
-name: Windows TCP
+name: Windows TCP and UDP
 on:
   pull_request:
     branches: [main]
@@ -34,5 +34,7 @@ jobs:
         run: ./scripts/test.ps1
       - name: Test optimized build
         run: ./scripts/test.ps1 -Optimized
-      - name: Smoke test the three benchmark clients
+      - name: Smoke test TCP benchmark clients
         run: ./scripts/benchmark.ps1 -Trials 1
+      - name: Verify UDP integrity and benchmark both clients
+        run: ./scripts/benchmark-udp.ps1 -Trials 1
