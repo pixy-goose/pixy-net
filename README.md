@@ -1,7 +1,7 @@
 # PIXY Net
 
-A synchronous TCP package for Goose v2026.6 on Windows x64. PIXY-004
-is under development. No release or production readiness is implied.
+A synchronous TCP package for Goose v2026.6 on Windows x64. The TCP API
+and [shared socket foundation](docs/PIXY-005.2.md) have merged. No release or production readiness is implied.
 
 ## Build and test
 

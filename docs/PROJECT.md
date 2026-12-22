@@ -19,7 +19,8 @@ The [seven review revisions](PIXY-004.md) merged in
 [PR #2](https://github.com/pixy-goose/pixy-net/pull/2).
 [PIXY-005.2](PIXY-005.2.md) extracted the shared Windows socket foundation
 and passed local regression tests. TCP's public interface and ownership
-model are unchanged. The extraction awaits review.
+model are unchanged. The extraction merged in
+[PR #3](https://github.com/pixy-goose/pixy-net/pull/3).
 Linux and macOS remain untested. Release scope and support for other
 platforms are **TBD**.
 

@@ -8,7 +8,7 @@ Goose ownership changes and datagram operations are outside this milestone.
 - [x] Key the Goose cache on native sources, headers and build sidecars.
 - [x] Separate numeric addresses, nonblocking setup and readiness from TCP policy.
 - [x] Verify cold builds, linker inputs, cache invalidation and full TCP regressions.
-- [ ] Obtain review and explicit approval before merging.
+- [x] Merged in [PR #3](https://github.com/pixy-goose/pixy-net/pull/3) at `bb380c2`.
 
 ## Verification
 
