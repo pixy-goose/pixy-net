@@ -8,7 +8,7 @@ Goose ownership changes and datagram operations are outside this milestone.
 - [x] Key the Goose cache on native sources, headers and build sidecars.
 - [x] Separate numeric addresses, nonblocking setup and readiness from TCP policy.
 - [x] Verify cold builds, linker inputs, cache invalidation and full TCP regressions.
-- [ ] Obtain review and explicit approval before merging.
+- [x] Merged in [PR #3](https://github.com/pixy-goose/pixy-net/pull/3) at `bb380c2`.
 
 ## Verification
 
@@ -37,14 +37,15 @@ headers.
 
 ### TCP runtime isolation
 
-The [TCP error suite](../tests/errors.goose) opens a live IPv4 loopback
-connection in each of two runtimes. It checks that stopping one runtime
+The runtime isolation case in the [TCP error suite](../tests/errors.goose)
+covers IPv4 loopback. It opens a live connection in each of two runtimes
+and checks that stopping one runtime
 invalidates its listener and both connected handles. The surviving runtime
 must transfer a reply on its existing connection, accept a fresh connection
 on its existing listener, transfer data on the new connection and stop
 with zero live sockets.
 
-The controller recorded exit code 0 for both the debug and optimized
-Windows x64 [stress suites](PIXY-004.md#revision-verification) on tree
-`ce29fe06680b12d86415e045b1af311cbaf95f95`. IPv6 loopback coverage is
-unconfirmed because the smoke suite permits an IPv6 skip.
+The debug and optimized Windows x64
+[stress suites](PIXY-004.md#revision-verification) passed on tree
+`d9d1e8b0aa3ce8422f94155fc9456d6adcf50cbb`. The smoke suite
+completed six IPv4 and six IPv6 loopback passes in each build mode.
