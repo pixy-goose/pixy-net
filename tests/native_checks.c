@@ -61,6 +61,11 @@ static int fake_pton(int family, const char *text, void *out) {
     return InetPtonA(family, text, out);
 }
 
+static const uint8_t scoped_ip[16] = {
+    0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0
+};
+static int check_reply;
+
 // Make the second call succeed and supply a scoped IPv6 source.
 static int fake_recvfrom(SOCKADDR *addr, int *len) {
     if (*len < (int)sizeof(SOCKADDR_IN6)) return fail_with(WSAEFAULT);
@@ -69,8 +74,21 @@ static int fake_recvfrom(SOCKADDR *addr, int *len) {
     v6->sin6_family = AF_INET6;
     v6->sin6_scope_id = 17;
     v6->sin6_port = htons(9000);
-    v6->sin6_addr.u.Byte[15] = 1;
+    memcpy(&v6->sin6_addr, scoped_ip, sizeof scoped_ip);
     return try_io();
+}
+
+static int fake_sendto(const char *data, int size, const SOCKADDR *addr, int len) {
+    if (!check_reply) return try_io();
+    // Check the actual SDK destination and binary slice on both attempts.
+    if (!addr || len != sizeof(SOCKADDR_IN6) || addr->sa_family != AF_INET6)
+        return fail_with(WSAEAFNOSUPPORT);
+    const SOCKADDR_IN6 *v6 = (const SOCKADDR_IN6 *)addr;
+    if (v6->sin6_scope_id != 17 || ntohs(v6->sin6_port) != 9000 ||
+        memcmp(&v6->sin6_addr, scoped_ip, sizeof scoped_ip) ||
+        !data || size != 4 || memcmp(data, "a\0bc", 4))
+        return fail_with(WSAEINVAL);
+    return try_io() == SOCKET_ERROR ? SOCKET_ERROR : size;
 }
 
 #define WSAStartup(v,p) ((p)->wVersion = 1, 0)
@@ -91,7 +109,7 @@ static int fake_recvfrom(SOCKADDR *addr, int *len) {
 #define InetPtonA fake_pton
 #include "../native/windows_common.c"
 #include "../native/windows_tcp.c"
-#define sendto(s,p,n,f,a,l) try_io()
+#define sendto(s,p,n,f,a,l) fake_sendto(p,n,a,l)
 #define recvfrom(s,p,n,f,a,l) fake_recvfrom(a,l)
 #include "../native/windows_udp.c"
 
@@ -177,10 +195,14 @@ static int udp_checks(void) {
     attempts = 0;
     CHECK(!receive_until(1, buf, limit, &count, ip, &family, &port, &scope));
     CHECK(attempts == 2 && count == 1 && family == 6 && port == 9000);
-    CHECK(scope == 17 && octets[15] == 1 && waited == 1000123);
+    CHECK(scope == 17 && !memcmp(octets, scoped_ip, 16) && waited == 1000123);
+    uint8_t payload[] = {'!', 'a', 0, 'b', 'c', '?'};
+    bytes reply = {payload + 1, 4};
     attempts = 0;
-    CHECK(!send_until(1, ip, 6, port, scope, buf, limit, &count));
-    CHECK(attempts == 2 && count == 1 && waited == 1);
+    check_reply = 1;
+    CHECK(!send_until(1, ip, family, port, scope, reply, limit, &count));
+    CHECK(attempts == 2 && count == 4 && waited == 1);
+    check_reply = 0;
     attempts = 0;
     ticks = limit * 10;
     wake = (limit + 1000) * 10;
