@@ -38,3 +38,5 @@ jobs:
         run: ./scripts/benchmark.ps1 -Trials 1
       - name: Verify UDP integrity and benchmark both clients
         run: ./scripts/benchmark-udp.ps1 -Trials 1
+      - name: Exercise idle UDP and native readiness measurements
+        run: ./scripts/benchmark-timeouts.ps1 -Samples 12
