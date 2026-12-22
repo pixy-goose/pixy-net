@@ -50,8 +50,8 @@ int32_t px_udp_bind(bytes host, int32_t port, uint64_t *out, int32_t *cleanup) {
 }
 
 // Deadline zero requests one immediate attempt. Never split a datagram.
-int32_t px_udp_send(uint64_t s, bytes ip, int32_t family, int32_t port,
-                    uint32_t scope, bytes src, int64_t deadline, int32_t *count) {
+static int32_t send_until(uint64_t s, bytes ip, int32_t family, int32_t port,
+                          uint32_t scope, bytes src, int64_t deadline, int32_t *count) {
     *count = 0;
     if (ip.len != 16 || port < 1 || port > 65535 || src.len < 0) return INVALID_INPUT;
     SOCKADDR_INET addr = {0};
@@ -87,8 +87,8 @@ int32_t px_udp_send(uint64_t s, bytes ip, int32_t family, int32_t port,
     }
 }
 
-int32_t px_udp_receive(uint64_t s, bytes dst, int64_t deadline, int32_t *count,
-                       bytes ip, int32_t *family, int32_t *port, uint32_t *scope) {
+static int32_t receive_until(uint64_t s, bytes dst, int64_t deadline, int32_t *count,
+                             bytes ip, int32_t *family, int32_t *port, uint32_t *scope) {
     *count = 0;
     if (ip.len != 16 || dst.len < 0) return INVALID_INPUT;
     int cap = dst.len > INT_MAX ? INT_MAX : (int)dst.len;
@@ -113,4 +113,20 @@ int32_t px_udp_receive(uint64_t s, bytes dst, int64_t deadline, int32_t *count,
         *count = err ? cap : n;
         return err;
     }
+}
+
+// One ABI call per datagram, including the clock read and all waits.
+// Widen before scaling. Immediate operations need no clock read.
+static int64_t udp_deadline(int32_t ms) {
+    return ms ? px_now() + (int64_t)ms * 1000 : 0;
+}
+
+int32_t px_udp_send(uint64_t s, bytes ip, int32_t family, int32_t port,
+                    uint32_t scope, bytes src, int32_t ms, int32_t *count) {
+    return send_until(s, ip, family, port, scope, src, udp_deadline(ms), count);
+}
+
+int32_t px_udp_receive(uint64_t s, bytes dst, int32_t ms, int32_t *count,
+                       bytes ip, int32_t *family, int32_t *port, uint32_t *scope) {
+    return receive_until(s, dst, udp_deadline(ms), count, ip, family, port, scope);
 }

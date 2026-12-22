@@ -105,15 +105,16 @@ static int udp_checks(void) {
     uint64_t raw = 0;
     const int64_t limit = 9000000000LL;
     ticks = limit * 10;
+    CHECK(udp_deadline(0) == 0 && udp_deadline(INT_MAX) == limit + 2147483647000LL);
     waits = attempts = 0;
-    CHECK(px_udp_send(1, ip, 4, 1, 0, buf, limit, &count) == DEADLINE);
-    CHECK(px_udp_receive(1, buf, limit, &count, ip, &family, &port, &scope) == DEADLINE);
+    CHECK(send_until(1, ip, 4, 1, 0, buf, limit, &count) == DEADLINE);
+    CHECK(receive_until(1, buf, limit, &count, ip, &family, &port, &scope) == DEADLINE);
     CHECK(!attempts && !count && !waits);
 
-    CHECK(px_udp_send(1, ip, 4, 1, 0, buf, 0, &count) == WSAEWOULDBLOCK);
+    CHECK(send_until(1, ip, 4, 1, 0, buf, 0, &count) == WSAEWOULDBLOCK);
     CHECK(attempts == 1 && !count && !waits);
     attempts = 0;
-    CHECK(px_udp_receive(1, buf, 0, &count, ip, &family, &port, &scope) == WSAEWOULDBLOCK);
+    CHECK(receive_until(1, buf, 0, &count, ip, &family, &port, &scope) == WSAEWOULDBLOCK);
     CHECK(attempts == 1 && !count && !waits && !family);
 
     // Short wait followed by late readiness, with just 777 us remaining.
@@ -121,38 +122,47 @@ static int udp_checks(void) {
     wake = limit * 10;
     short_wait = 1;
     attempts = 0;
-    CHECK(px_udp_send(1, ip, 4, 1, 0, buf, limit, &count) == DEADLINE);
+    CHECK(send_until(1, ip, 4, 1, 0, buf, limit, &count) == DEADLINE);
     CHECK(attempts == 1 && !count && waits == 2 && waited == 777);
     CHECK(!read_set && write_set && !exception_set);
     attempts = 0;
     ticks -= 10;
-    CHECK(px_udp_receive(1, buf, limit, &count, ip, &family, &port, &scope) == DEADLINE);
+    CHECK(receive_until(1, buf, limit, &count, ip, &family, &port, &scope) == DEADLINE);
     CHECK(attempts == 1 && !count && !family && waited == 1);
     CHECK(read_set && !write_set && !exception_set);
 
     fail_select = 1;
     ticks -= 100;
     attempts = 0;
-    CHECK(px_udp_receive(1, buf, limit, &count, ip, &family, &port, &scope) == WSAENETDOWN);
+    CHECK(receive_until(1, buf, limit, &count, ip, &family, &port, &scope) == WSAENETDOWN);
     CHECK(attempts == 1 && !count && !family);
     attempts = 0;
-    CHECK(px_udp_send(1, ip, 4, 1, 0, buf, limit, &count) == WSAENETDOWN);
+    CHECK(send_until(1, ip, 4, 1, 0, buf, limit, &count) == WSAENETDOWN);
     CHECK(attempts == 1 && !count);
     fail_select = 0;
     wake = limit * 10 - 10;
     ticks = (limit - 1000123) * 10;
     attempts = 0;
-    CHECK(!px_udp_receive(1, buf, limit, &count, ip, &family, &port, &scope));
+    CHECK(!receive_until(1, buf, limit, &count, ip, &family, &port, &scope));
     CHECK(attempts == 2 && count == 1 && family == 6 && port == 9000);
     CHECK(scope == 17 && octets[15] == 1 && waited == 1000123);
     attempts = 0;
-    CHECK(!px_udp_send(1, ip, 6, port, scope, buf, limit, &count));
+    CHECK(!send_until(1, ip, 6, port, scope, buf, limit, &count));
     CHECK(attempts == 2 && count == 1 && waited == 1);
+    attempts = 0;
+    ticks = limit * 10;
+    wake = (limit + 1000) * 10;
+    CHECK(px_udp_receive(1, buf, 1, &count, ip, &family, &port, &scope) == DEADLINE);
+    CHECK(attempts == 1 && !count && waited == 1000);
+    attempts = 0;
+    wake = ticks + 10;
+    CHECK(!px_udp_send(1, ip, 6, port, scope, buf, INT_MAX, &count));
+    CHECK(attempts == 2 && count == 1 && waited == 2147483647000LL);
     buf.len = 2;
-    CHECK(px_udp_send(1, ip, 6, port, scope, buf, 0, &count) == UDP_SHORT_SEND);
+    CHECK(send_until(1, ip, 6, port, scope, buf, 0, &count) == UDP_SHORT_SEND);
     CHECK(attempts == 3 && count == 1);
     buf.len = (int64_t)INT_MAX + 1;
-    CHECK(px_udp_send(1, ip, 6, port, scope, buf, 0, &count) == WSAEMSGSIZE);
+    CHECK(send_until(1, ip, 6, port, scope, buf, 0, &count) == WSAEMSGSIZE);
     CHECK(attempts == 3 && !count);
 
     fail_config = fail_cleanup = 1;

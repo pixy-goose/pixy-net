@@ -56,16 +56,11 @@ fn bind(r: Runtime&, host: const u8[:], port: i64) -> Socket, i32 {
     return socket_detail::complete_open(r, Socket {}, raw, false, err, cleanup);
 }
 
-fn udp_detail::deadline(ms: i32) -> i64 {
-    if ms == 0 { return 0; }
-    socket_detail::deadline(ms)
-}
-
 fn send_to(r: Runtime&, s: Socket, peer: const Endpoint&, src: const u8[:], ms: i32) -> i64, i32 {
     if !valid(r, s) { return 0, CLOSED; }
     if ms < 0 { return 0, INVALID; }
     var n: i32 = 0;
-    let err = pixy_native::udp_send(r.slots[s.index].raw, peer.ip, peer.family, peer.port, peer.scope, src, udp_detail::deadline(ms), n);
+    let err = pixy_native::udp_send(r.slots[s.index].raw, peer.ip, peer.family, peer.port, peer.scope, src, ms, n);
     return n, err;
 }
 
@@ -74,6 +69,6 @@ fn receive_from(r: Runtime&, s: Socket, dst: u8[:], ms: i32) -> i64, Endpoint, i
     if ms < 0 { return 0, Endpoint {}, INVALID; }
     var n: i32 = 0;
     var peer = Endpoint {};
-    let err = pixy_native::udp_receive(r.slots[s.index].raw, dst, udp_detail::deadline(ms), n, peer.ip, peer.family, peer.port, peer.scope);
+    let err = pixy_native::udp_receive(r.slots[s.index].raw, dst, ms, n, peer.ip, peer.family, peer.port, peer.scope);
     return n, peer, err;
 }
