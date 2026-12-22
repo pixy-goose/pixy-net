@@ -81,15 +81,48 @@ def corrupt(name, target):
                 raise RuntimeError(f"{name} {target} bytes, exit {code}, output {output!r}")
 
 
+def udp_echo(host, family):
+    payloads = (b"", bytes(range(256)), b"x", bytes(range(250)) * 240, b"a\0b")
+    with child("udp_echo", host, str(len(payloads))) as proc:
+        ready = proc.stdout.readline().split()
+        if family == socket.AF_INET6 and ready[:2] == [b"SKIP", b"IPv6"]:
+            if proc.wait(5) or ready[2:] not in ([b"10047"], [b"10049"]):
+                raise RuntimeError(ready)
+            print("SKIP UDP IPv6 peer", ready)
+            return
+        if len(ready) != 2 or ready[0] != b"READY":
+            raise RuntimeError(ready)
+        target = (host, int(ready[1]))
+        with socket.socket(family, socket.SOCK_DGRAM) as a, socket.socket(family, socket.SOCK_DGRAM) as b:
+            for peer in (a, b):
+                peer.settimeout(4)
+                peer.bind((host, 0))
+            # Let the receiver block. Alternate source ports and check each echo.
+            time.sleep(0.05)
+            for i, payload in enumerate(payloads):
+                peer = (a, b)[i % 2]
+                if peer.sendto(payload, target) != len(payload):
+                    raise RuntimeError("short UDP send")
+                echo, addr = peer.recvfrom(65535)
+                if addr[:2] != target or echo != payload:
+                    raise RuntimeError(f"bad UDP reply {i} from {addr}")
+        if proc.wait(5):
+            raise RuntimeError(proc.stdout.read())
+        print(host, "UDP Python peers passed")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["shutdown"]:
         for length in (8193, 65536, 131073, 524288):
             delayed_reader(length)
         print("delayed readers received the complete echo and EOF")
+    elif sys.argv[1:] == ["udp"]:
+        udp_echo(HOST, socket.AF_INET)
+        udp_echo("::1", socket.AF_INET6)
     elif sys.argv[1:] == ["corruption"]:
         for mode in ("client", "direct", "baseline"):
             for length in (32, 65536):
                 corrupt(mode, length)
         print("all three clients rejected corruption at both payload sizes")
     else:
-        sys.exit("expected shutdown or corruption")
+        sys.exit("expected shutdown, udp or corruption")
