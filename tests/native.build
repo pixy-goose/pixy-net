@@ -1,2 +1,2 @@
-c_sources_windows = ["native_checks.c"];
+c_sources_windows = ["native_checks.c", "dns_checks.c", "dns_bench_checks.c"];
 c_libs_windows = ["ws2_32"];

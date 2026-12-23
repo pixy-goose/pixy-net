@@ -75,3 +75,21 @@ found similar wakeup latency with WSAPoll. A timer and event combination
 would require a new notification lifecycle. Keep one absolute deadline,
 no spin loop and no system timer changes. A higher-resolution backend
 remains **TBD**.
+
+## D008 Windows hostname resolution
+
+**Proposed for PIXY-005.4, implemented for review.** Resolve explicitly
+using the existing runtime's Winsock reference. Synchronous
+[GetAddrInfoW](https://learn.microsoft.com/en-us/windows/win32/api/ws2tcpip/nf-ws2tcpip-getaddrinfow)
+integrates Windows name policy without a new dependency. It occupies
+the calling thread for a provider-controlled duration. Keeping this step
+explicit preserves the meaning of socket timeouts. Asynchronous lookup
+and cancellation remain **TBD**.
+
+Write flat endpoint values into a caller-supplied slice. A second walk of
+the Windows list makes capacity and validation failures atomic without a
+staging allocation. Growing the slice after a sizing failure costs another
+lookup. Reuse the UDP endpoint representation and add a binary TCP connect
+path to preserve scopes and avoid text conversion. See the
+[architecture](ARCHITECTURE.md#windows-hostname-resolution) and
+[measurements](BENCHMARKS.md#windows-hostname-resolution).

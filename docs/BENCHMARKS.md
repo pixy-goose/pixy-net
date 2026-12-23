@@ -1,5 +1,144 @@
 # PIXY Net measurements
 
+## Windows hostname resolution
+
+Run the [resolver benchmark](../scripts/benchmark-dns.ps1) from the repository
+root with the [Windows prerequisites](../README.md).
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark-dns.ps1 -Trials 6
+```
+
+The six-trial record was measured 2026-12-23 on an AMD Ryzen 7 7435HS, Windows x64 build 26300,
+Goose v2026.6 and MSVC 19.52.37029 at `-O2`. The [Goose loop](../bench/dns_bench.goose)
+calls the public API. The [native C loop](../bench/dns_bench.c) calls the
+Windows APIs directly and packs each answer in one pass. PIXY validates
+the entire list before writing. Both consume UTF-8 `localhost`, port 443,
+the same family hints and reusable storage for 16 endpoints. Each compares
+the count and all endpoint bytes in order with a reference answer on every
+iteration. Both reject an incorrect reference port before measurement.
+Startup, reference capture and teardown are outside the QPC timers.
+
+The live control times `GetAddrInfoW` and `FreeAddrInfoW` with the host
+already in UTF-16 and hints ready. Each method warms up for 100 calls and
+runs 1,000 calls per trial, rotating the first method. Values are medians
+of six trial means, with min–max in parentheses, in **µs per lookup**.
+
+| Filter | Results | PIXY | C | Winsock lookup and release |
+| --- | ---: | ---: | ---: | ---: |
+| Any | 2 | 308.36 (295.37–319.43) | 310.80 (291.97–328.72) | 312.15 (302.30–380.54) |
+| IPv4 | 1 | 289.58 (278.84–305.24) | 285.95 (283.98–349.11) | 290.20 (277.06–366.07) |
+| IPv6 | 1 | 292.11 (271.97–409.04) | 281.12 (272.13–365.12) | 284.89 (271.70–412.10) |
+
+The live ranges overlap. Independent lookups vary too much to isolate
+small costs by subtracting those times. The replay build redirects the
+generated C call with `-Dpx_resolve=px_replay`. It compiles the production
+adapter with lookup replaced by a counted borrow of the captured Windows
+list and release deferred until the end of the series. The C loop uses the
+same list and counter. An assertion checks the exact replay count.
+Each loop warms up for 20,000 calls and runs 200,000 calls per trial,
+alternating order. These times include the resolver call boundary, UTF-8
+conversion, endpoint writes, result comparison and loop costs. Under
+Goose v2026.6 with MSVC 19.52.37029 at `-O2`, the timed caller inlines the
+public wrapper. The active-runtime and wide-port checks are elided in
+this workload with a started runtime and literal port 443. The replay
+adapter still checks hostname length, embedded NULs, port, filter and
+destination capacity, converts UTF-8 with `MB_ERR_INVALID_CHARS` and
+validates native records before writing. The caller still checks status,
+count and endpoint contents on each iteration. The difference includes
+all remaining implementation and comparison costs.
+
+To inspect the current replay build from an x64 Developer PowerShell,
+build it last so the generated C and object are from the replay build.
+
+```powershell
+. ./scripts/common.ps1
+Build-PixyProgram bench/dns_bench.goose dns_replay '-O2 -Dpx_resolve=px_replay --stats --bce-lines'
+$generated = Get-ChildItem $env:GOOSE_HOME/build/prog -Recurse -Filter dns_bench.c
+Select-String -Path $generated.FullName -Pattern 'px_replay|dns_resolve_g|memcmp'
+$objects = Get-ChildItem $env:GOOSE_HOME/build/prog -Recurse -Filter 'dns_bench*.obj'
+foreach ($object in $objects) {
+    dumpbin.exe /disasm $object.FullName | Set-Content "build/$($object.BaseName).asm"
+}
+```
+
+The generated benchmark C shows the public call with literal port 443
+and a comparison of 28 bytes per result. For example, the optimized
+`main_g` disassembly had its measured batch between `px_now` at offsets
+`089D` and `09A5`. Within the loop it loads 443 into `edx` at `0905`,
+calls `px_replay`, checks status and count, and compares bytes with
+`pcmpeqb` at `096C` and `0970`. The back edge at `099F` has no
+runtime-state or wide-port branch in its loop. The benchmark compiler
+reported eight of twelve index checks and three of four slice checks
+elided across the generated program, including the output slice in the
+timed caller. In the separate adapter object, `px_replay` calls
+`memchr` and `MultiByteToWideChar` before the counted replay provider
+and the two passes over the result list.
+
+| Filter | PIXY ns/call | C ns/call | Difference of medians, ns |
+| --- | ---: | ---: | ---: |
+| Any | 48.31 | 42.82 | +5.49 |
+| IPv4 | 43.49 | 38.36 | +5.13 |
+| IPv6 | 45.65 | 40.64 | +5.02 |
+
+The script writes `build/dns.csv`. For each [recorded batch](../bench/results/dns-windows-x64.csv)
+divide elapsed microseconds by the call count and multiply by 1,000 for
+nanoseconds. The figures describe local name resolution and short lists.
+Remote DNS latency, cache misses and concurrent calls remain unmeasured.
+
+### Matched C++ and Rust live controls
+
+From the repository root in x64 Developer PowerShell, with the
+`x86_64-pc-windows-msvc` Rust toolchain on PATH, run the optional benchmark.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark-dns.ps1 -Supplemental -Trials 10
+```
+
+The [C++ driver](../bench/dns_cpp.cpp) compiles the one-pass C baseline
+as C++17. The [Rust driver](../bench/dns_rust.rs) independently calls
+the same Windows APIs and materializes the ordered answer in one pass.
+All four implementations run in the same process with the same Winsock
+startup reference. Each converts UTF-8 `localhost` using
+`MultiByteToWideChar`, uses the requested family with no service or
+protocol hint, calls `GetAddrInfoW`, and releases the result inside each
+timed call. They supply port 443 and reuse a 16-endpoint output buffer.
+They check the count, IP bytes, family, port, scope and order against
+one common reference for each filter. All four reject an altered
+reference port before warmup. The production PIXY path also guarantees
+atomic output on failure. Winsock alone serves as the lookup-and-release
+control with a preconverted name.
+
+The optional libraries are built and loaded before measurement.
+Dispatch into each driver happens once per batch, outside its timer.
+PIXY, C and C++ use the repository's QPC microsecond clock. Rust uses
+`Instant`, backed by QPC on Windows, and converts batch durations to
+microseconds. Every live method warms up for 100 calls per filter and
+runs 1,000 calls per trial. Ten trials evenly rotate the first of five
+live methods and alternate the first of two replay methods. Replay
+continues to compare PIXY and C on the same captured list. The default
+benchmark, regression suites and PIXY library build without the optional
+libraries or a Rust toolchain.
+
+The [raw matched run](../bench/results/dns-supplemental-windows-x64.csv)
+contains 210 batches measured on 2026-12-23 with the same CPU, Windows
+build and Goose runtime as above, under the Balanced power plan. The
+C++ driver used MSVC 19.52.37029 with `/TP /std:c++17 /O2 /EHsc /LD`.
+The Rust driver used rustc 1.96.0 (`ac68faa20`, LLVM 22.1.2) with
+`--edition 2024 --target x86_64-pc-windows-msvc --crate-type cdylib -C opt-level=3`.
+The script writes `build/dns-supplemental.csv`. The values are medians
+of ten trial means in microseconds per live lookup.
+
+| Filter | Results | PIXY | C | C++ | Rust | Winsock |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Any | 2 | 221.96 | 237.19 | 225.92 | 246.65 | 222.51 |
+| IPv4 | 1 | 208.57 | 215.80 | 211.36 | 224.10 | 214.41 |
+| IPv6 | 1 | 221.86 | 212.06 | 221.80 | 215.85 | 206.95 |
+
+These local results describe a warm hostname and short result lists.
+Windows resolver latency and scheduling vary across batches. For each
+filter the live trial ranges overlap among the methods.
+
 ## Windows timeout distribution
 
 Measure how long idle calls take to return on the [Windows setup](../README.md).

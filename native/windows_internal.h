@@ -40,6 +40,28 @@ int64_t px_now(void);
 int px_complete_open(SOCKET s, int err, uint64_t *out, int32_t *cleanup);
 
 int px_parse_address(bytes host, int port, SOCKADDR_STORAGE *address, int *size);
+// TCP connect and UDP send use the same validated binary destination.
+static inline int px_pack_peer(bytes ip, int32_t family, int32_t port, uint32_t scope,
+                               SOCKADDR_INET *addr, int *len) {
+    if (ip.len != 16 || port < 1 || port > 65535) return INVALID_INPUT;
+    memset(addr, 0, sizeof *addr);
+    if (family == 4 && !scope) {
+        addr->Ipv4.sin_family = AF_INET;
+        addr->Ipv4.sin_port = htons((u_short)port);
+        memcpy(&addr->Ipv4.sin_addr, ip.data, 4);
+        *len = sizeof addr->Ipv4;
+    } else if (family == 6) {
+        addr->Ipv6.sin6_family = AF_INET6;
+        addr->Ipv6.sin6_port = htons((u_short)port);
+        addr->Ipv6.sin6_scope_id = scope;
+        memcpy(&addr->Ipv6.sin6_addr, ip.data, 16);
+        *len = sizeof addr->Ipv6;
+    } else {
+        return INVALID_INPUT;
+    }
+    return 0;
+}
+
 int32_t px_port(uint64_t s, int32_t *port);
 int px_nonblocking(SOCKET s);
 int px_exclusive(SOCKET s);

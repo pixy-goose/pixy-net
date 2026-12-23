@@ -26,24 +26,40 @@ static int configure(SOCKET s, int listener) {
 }
 
 // A positive backlog selects listen. A client supplies an absolute deadline.
+static int open_address(const SOCKADDR *addr, int len, int32_t backlog, int64_t deadline,
+                        uint64_t *out, int32_t *cleanup) {
+    SOCKET s = socket(addr->sa_family, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return WSAGetLastError();
+    int err = configure(s, backlog != 0);
+    if (!err && backlog) {
+        err = px_status(bind(s, addr, len));
+        if (!err) err = px_status(listen(s, backlog));
+    } else if (!err) {
+        if (px_now() >= deadline) err = DEADLINE;
+        else err = px_status(connect(s, addr, len));
+        if (err == WSAEWOULDBLOCK) err = wait_for_connect(s, deadline);
+    }
+    return px_complete_open(s, err, out, cleanup);
+}
+
 int32_t px_open(bytes host, int32_t port, int32_t backlog, int64_t deadline, uint64_t *out, int32_t *cleanup) {
     *cleanup = 0;
     SOCKADDR_STORAGE addr;
     int len;
     int err = px_parse_address(host, port, &addr, &len);
     if (err) return err;
-    SOCKET s = socket(addr.ss_family, SOCK_STREAM, IPPROTO_TCP);
-    if (s == INVALID_SOCKET) return WSAGetLastError();
-    err = configure(s, backlog != 0);
-    if (!err && backlog) {
-        err = px_status(bind(s, (SOCKADDR *)&addr, len));
-        if (!err) err = px_status(listen(s, backlog));
-    } else if (!err) {
-        if (px_now() >= deadline) err = DEADLINE;
-        else err = px_status(connect(s, (SOCKADDR *)&addr, len));
-        if (err == WSAEWOULDBLOCK) err = wait_for_connect(s, deadline);
-    }
-    return px_complete_open(s, err, out, cleanup);
+    return open_address((SOCKADDR *)&addr, len, backlog, deadline, out, cleanup);
+}
+
+int32_t px_connect_endpoint(bytes ip, int32_t family, int32_t port, uint32_t scope,
+                            int32_t ms, uint64_t *out, int32_t *cleanup) {
+    *cleanup = 0;
+    int64_t deadline = px_now() + (int64_t)ms * 1000;
+    SOCKADDR_INET addr;
+    int len;
+    int err = px_pack_peer(ip, family, port, scope, &addr, &len);
+    if (err) return err;
+    return open_address((SOCKADDR *)&addr, len, 0, deadline, out, cleanup);
 }
 
 int32_t px_accept(uint64_t s, int64_t deadline, uint64_t *out, int32_t *cleanup) {
