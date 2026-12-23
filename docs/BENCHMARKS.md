@@ -1,5 +1,66 @@
 # PIXY Net measurements
 
+## Windows hostname resolution
+
+Run the [resolver benchmark](../scripts/benchmark-dns.ps1) from the repository
+root with the [Windows prerequisites](../README.md).
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark-dns.ps1 -Trials 6
+```
+
+Measured 2026-12-23 on an AMD Ryzen 7 7435HS, Windows x64 build 26300,
+Goose v2026.6 and MSVC 19.52.37029 at `-O2`. The [Goose loop](../bench/dns_bench.goose)
+calls the public API. The [native C loop](../bench/dns_bench.c) calls the
+Windows APIs directly and packs each answer in one pass. PIXY validates
+the entire list before writing. Both consume UTF-8 `localhost`, port 443,
+the same family hints and reusable storage for 16 endpoints. Each compares
+the count and all endpoint bytes in order with a reference answer on every
+iteration. Both reject an incorrect reference port before measurement.
+Startup, reference capture and teardown are outside the QPC timers.
+
+The live control times `GetAddrInfoW` and `FreeAddrInfoW` with the host
+already in UTF-16 and hints ready. Each method warms up for 100 calls and
+runs 1,000 calls per trial, rotating the first method. Values are medians
+of six trial means, with min–max in parentheses, in **µs per lookup**.
+
+| Filter | Results | PIXY | C | Winsock lookup and release |
+| --- | ---: | ---: | ---: | ---: |
+| Any | 2 | 308.36 (295.37–319.43) | 310.80 (291.97–328.72) | 312.15 (302.30–380.54) |
+| IPv4 | 1 | 289.58 (278.84–305.24) | 285.95 (283.98–349.11) | 290.20 (277.06–366.07) |
+| IPv6 | 1 | 292.11 (271.97–409.04) | 281.12 (272.13–365.12) | 284.89 (271.70–412.10) |
+
+The live ranges overlap. Independent lookups vary too much to isolate
+small costs by subtracting those times. The replay build redirects the
+generated C call with `-Dpx_resolve=px_replay`. It compiles the production
+adapter with lookup replaced by a counted borrow of the captured Windows
+list and release deferred until the end of the series. The C loop uses the
+same list and counter. An assertion checks the exact replay count.
+Each loop warms up for 20,000 calls and runs 200,000 calls per trial,
+alternating order. These times include UTF-8 conversion, endpoint writes,
+comparison and loop costs. PIXY also includes runtime validation and the
+Goose call boundary. The difference covers all implementation differences.
+
+| Filter | PIXY ns/call | C ns/call | Difference of medians, ns |
+| --- | ---: | ---: | ---: |
+| Any | 48.31 | 42.82 | +5.49 |
+| IPv4 | 43.49 | 38.36 | +5.13 |
+| IPv6 | 45.65 | 40.64 | +5.02 |
+
+The script writes `build/dns.csv`. For each [recorded batch](../bench/results/dns-windows-x64.csv)
+divide elapsed microseconds by the call count and multiply by 1,000 for
+nanoseconds. The figures describe local name resolution and short lists.
+Remote DNS latency, cache misses and concurrent calls remain unmeasured.
+
+Two supplemental local controls used the same unfiltered live name and
+port, 100 warmups and 1,000 checked calls per process, alternating across
+six pairs. MSVC C++17 `/O2` compiling the same C baseline as C++ measured
+300.96 µs (290.17–338.66). Rust 1.96.0 `rustc -O` using
+`("localhost", 443).to_socket_addrs()` and checking both loopbacks in a
+16-slot `SocketAddr` array measured 298.14 µs (287.62–338.92).
+These separate probes used different processes and Rust's standard
+resolver policy. The checked-in harness compares PIXY, C and Winsock.
+
 ## Windows timeout distribution
 
 Measure how long idle calls take to return on the [Windows setup](../README.md).
