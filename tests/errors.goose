@@ -31,10 +31,33 @@ fn rollback() {
     assert(pixy_native::port(raw, port) == 0 && port > 0);
     let failed, err = tcp_detail::complete_open(r, raw, true, 10022, 10055);
     assert(!r.valid(failed) && err == 10022 && r.cleanup_error() == 10055);
-    assert(r.live == 1 && r.stop() == 0 && r.live == 0 && r.cleanup_error() == 0);
+    // Even the actual internal ticket must not grant access to a retained slot.
+    let hidden = tcp::Socket { 0, r.slots[0].ticket };
+    assert(!r.valid(hidden) && r.live == 1);
+    let none, pe = r.local_port(hidden);
+    let invalid, ae = r.accept(hidden, 1);
+    assert(none == 0 && pe == tcp::CLOSED && !r.valid(invalid) && ae == tcp::CLOSED);
+    assert(r.shutdown_write(hidden) == tcp::CLOSED && r.close(hidden) == tcp::CLOSED);
+    var buf: u8[1] = [42];
+    let tx, a = r.send(hidden, "x", 1);
+    let full, b = r.send_all(hidden, "x", 1);
+    let rx, c = r.receive(hidden, buf, 1);
+    let exact, d = r.receive_exact(hidden, buf, 1);
+    assert(a == tcp::CLOSED && b == tcp::CLOSED && c == tcp::CLOSED && d == tcp::CLOSED);
+    assert(tx == 0 && full == 0 && rx == 0 && exact == 0 && buf[0] == 42);
+
+    // A failed stop must close the sibling and retain only the failed slot.
+    let sibling, ok = r.listen("127.0.0.1", 0);
+    assert(ok == 0 && r.live == 2);
+    r.slots[0].raw = (-1) as! u64; // INVALID_SOCKET forces WSAENOTSOCK.
+    assert(r.stop() == 10038 && r.live == 1 && !r.valid(sibling));
+    assert(!r.valid(hidden) && r.close(hidden) == tcp::CLOSED && r.cleanup_error() == 10055);
+    r.slots[0].raw = raw;
+    assert(r.stop() == 0 && r.live == 0 && r.cleanup_error() == 0);
     assert(r.start() == 0);
     let rebound, status = r.listen("127.0.0.1", port);
-    assert(status == 0 && r.valid(rebound) && r.stop() == 0);
+    assert(status == 0 && rebound.index == hidden.index && r.valid(rebound) && !r.valid(hidden));
+    assert(r.stop() == 0);
 
     // Model the remaining startup reference after version rollback failed.
     assert(pixy_native::start(cleanup) == 0);

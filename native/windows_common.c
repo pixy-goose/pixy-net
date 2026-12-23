@@ -44,20 +44,22 @@ int px_parse_address(bytes host, int port, SOCKADDR_STORAGE *address, int *size)
     memcpy(text, host.data, (size_t)host.len);
     text[host.len] = 0;
     memset(address, 0, sizeof *address);
+    int parsed;
     if (strchr(text, ':')) {
         SOCKADDR_IN6 *v6 = (SOCKADDR_IN6 *)address;
         v6->sin6_family = AF_INET6;
         v6->sin6_port = htons((u_short)port);
         *size = sizeof *v6;
-        if (InetPtonA(AF_INET6, text, &v6->sin6_addr) != 1) return INVALID_INPUT;
+        parsed = InetPtonA(AF_INET6, text, &v6->sin6_addr);
     } else {
         SOCKADDR_IN *v4 = (SOCKADDR_IN *)address;
         v4->sin_family = AF_INET;
         v4->sin_port = htons((u_short)port);
         *size = sizeof *v4;
-        if (InetPtonA(AF_INET, text, &v4->sin_addr) != 1) return INVALID_INPUT;
+        parsed = InetPtonA(AF_INET, text, &v4->sin_addr);
     }
-    return 0;
+    if (parsed == SOCKET_ERROR) return WSAGetLastError();
+    return parsed == 1 ? 0 : INVALID_INPUT;
 }
 
 int32_t px_port(uint64_t s, int32_t *port) {

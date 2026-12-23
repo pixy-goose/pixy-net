@@ -1,4 +1,5 @@
-import native.abi;
+import native.owner;
+import udp;
 namespace tcp;
 
 // Positive errors are native codes. No hidden exceptions or global last error.
@@ -11,7 +12,7 @@ const STATE = -5;
 
 struct Socket { index: i64 = 0, ticket: i64 = 0 }
 
-struct Slot { raw: u64, ticket: i64, listener: bool, next: i64 }
+type Slot = socket_detail::Slot;
 
 // Each owner keeps one table. Its capacity follows peak concurrent sockets.
 root struct Runtime {
@@ -22,77 +23,14 @@ root struct Runtime {
     live:     i64       = 0,
 }
 
-fn start(r: Runtime&) -> i32 {
-    if r.active || r.rollback != OK { return STATE; }
-    let err = pixy_native::start(r.rollback);
-    r.active = err == OK;
-    err
-}
-
-// First secondary failure since start. Cleared by successful stop.
+fn start(r: Runtime&) -> i32 { socket_detail::start(r) }
 fn cleanup_error(r: Runtime&) -> i32 { r.rollback }
-
-fn valid(r: Runtime&, s: Socket) -> bool {
-    r.active && s.ticket != 0 && s.index >= 0 && s.index < r.slots.len &&
-        r.slots[s.index].ticket == s.ticket
-}
-
-fn close(r: Runtime&, s: Socket) -> i32 {
-    if !valid(r, s) { return CLOSED; }
-    let slot .= r.slots[s.index];
-    let err = pixy_native::close(slot.raw);
-    if err != OK { return err; }
-    slot.ticket = 0;
-    slot.next = r.free;
-    r.free = s.index;
-    r.live--;
-    OK
-}
-
-// Try all remaining sockets. Keep the runtime active if cleanup needs a retry.
-fn stop(r: Runtime&) -> i32 {
-    // Even a failed version negotiation may still own a startup reference.
-    if !r.active && r.rollback == OK { return STATE; }
-    var first: i32 = OK;
-    for i in r.slots.len {
-        let ticket = r.slots[i].ticket;
-        if ticket != 0 {
-            let err = close(r, Socket { i, ticket });
-            if first == OK { first = err; }
-        }
-    }
-    if first != OK { return first; }
-    let err = pixy_native::stop();
-    if err == OK { r.active = false; r.rollback = OK; }
-    err
-}
-
-fn tcp_detail::adopt(r: tcp::Runtime&, raw: u64, listener: bool) -> tcp::Socket {
-    let slot = tcp::Slot { raw, pixy_native::ticket(), listener, -1 };
-    var i = r.free;
-    if i < 0 {
-        i = r.slots.len;
-        r.slots.push(slot);
-    } else {
-        r.free = r.slots[i].next;
-        r.slots[i] = slot;
-    }
-    r.live++;
-    tcp::Socket { i, slot.ticket }
-}
+fn valid(r: Runtime&, s: Socket) -> bool { socket_detail::valid(r, s) }
+fn close(r: Runtime&, s: Socket) -> i32 { socket_detail::close(r, s) }
+fn stop(r: Runtime&) -> i32 { socket_detail::stop(r) }
 
 fn tcp_detail::complete_open(r: tcp::Runtime&, raw: u64, listener: bool, err: i32, cleanup: i32) -> tcp::Socket, i32 {
-    if err == tcp::OK { return tcp_detail::adopt(r, raw, listener), tcp::OK; }
-    if cleanup != tcp::OK {
-        if r.rollback == tcp::OK { r.rollback = cleanup; }
-        // Only stop() sees this slot. Never expose a failed socket.
-        tcp_detail::adopt(r, raw, listener);
-    }
-    return tcp::Socket {}, err;
-}
-
-fn tcp_detail::deadline(timeout_ms: i32) -> i64 {
-    pixy_native::now() + (timeout_ms as i64) * 1000
+    return socket_detail::complete_open(r, tcp::Socket {}, raw, listener, err, cleanup);
 }
 
 fn listen(r: Runtime&, host: const u8[:], port: i64, backlog: i32 = 128) -> Socket, i32 {
@@ -109,15 +47,12 @@ fn connect(r: Runtime&, host: const u8[:], port: i64, timeout_ms: i32) -> Socket
     if port < 1 || port > 65535 || timeout_ms <= 0 { return Socket {}, INVALID; }
     var raw:     u64 = 0;
     var cleanup: i32 = OK;
-    let err = pixy_native::open(host, port as i32, 0, tcp_detail::deadline(timeout_ms), raw, cleanup);
+    let err = pixy_native::open(host, port as i32, 0, socket_detail::deadline(timeout_ms), raw, cleanup);
     return tcp_detail::complete_open(r, raw, false, err, cleanup);
 }
 
 fn local_port(r: Runtime&, s: Socket) -> i64, i32 {
-    if !valid(r, s) { return 0, CLOSED; }
-    var port: i32 = 0;
-    let err = pixy_native::port(r.slots[s.index].raw, port);
-    return port, err;
+    return socket_detail::local_port(r, s);
 }
 
 fn accept(r: Runtime&, s: Socket, timeout_ms: i32) -> Socket, i32 {
@@ -126,7 +61,7 @@ fn accept(r: Runtime&, s: Socket, timeout_ms: i32) -> Socket, i32 {
     if timeout_ms <= 0 { return Socket {}, INVALID; }
     var raw:     u64 = 0;
     var cleanup: i32 = OK;
-    let err = pixy_native::accept(r.slots[s.index].raw, tcp_detail::deadline(timeout_ms), raw, cleanup);
+    let err = pixy_native::accept(r.slots[s.index].raw, socket_detail::deadline(timeout_ms), raw, cleanup);
     return tcp_detail::complete_open(r, raw, false, err, cleanup);
 }
 
@@ -141,7 +76,7 @@ fn tcp_detail::transfer<Op>(r: tcp::Runtime&, s: tcp::Socket, buf, timeout_ms: i
     if !tcp::valid(r, s) { return 0, tcp::CLOSED; }
     if r.slots[s.index].listener { return 0, tcp::STATE; }
     if timeout_ms <= 0 { return 0, tcp::INVALID; }
-    let deadline = tcp_detail::deadline(timeout_ms);
+    let deadline = socket_detail::deadline(timeout_ms);
     var done = 0;
     while done < buf.len {
         var n: i32 = 0;
