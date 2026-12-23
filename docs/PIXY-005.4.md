@@ -82,7 +82,34 @@ elided across the test program, including the fixed first-result access.
 The resolver wrapper indexes no array. Typed indices require a grow-only
 global array or global root field. Callers supply local mutable buffers.
 
-The [benchmark record](BENCHMARKS.md#windows-hostname-resolution) covers
-90 batches and separates Windows latency from replay costs. The tests
-use local resolution. Remote DNS, physical scoped interfaces and resolver
-behavior on other systems remain unverified.
+The [benchmark record](BENCHMARKS.md#windows-hostname-resolution)
+separates Windows latency from replay costs. The repository tests use
+local resolution. The independent review also checked a successful
+public hostname and an unresolved name against Winsock. Physical scoped
+interfaces and resolver behavior on other systems remain unverified.
+
+## Independent review and resolutions
+
+The independent review approved [PR #8](https://github.com/pixy-goose/pixy-net/pull/8)
+at `206a9e8` with four Low findings.
+
+1. The [API](API.md#hostname-resolution) documents IPv4-mapped IPv6
+   results on IPv6-only sockets. The numeric [loopback regression](../tests/dns.goose)
+   preserved family 6, observed Winsock status 10049 for TCP and UDP,
+   and verified both transports with the corresponding IPv4 destination.
+2. The [benchmark preparation test](../tests/dns_bench_checks.c) failed
+   on the reviewed revision when a two-record answer did not fit one
+   slot. Preparation now publishes an answer only after successful
+   materialization and releases the original head on every failure.
+   The harness also frees the snapshot before reporting a failed timed
+   batch. The fault test covers malformed, filtered, empty and failed
+   captures and successful cleanup. Debug, optimized and native ASan
+   checks passed.
+3. The [replay compiler evidence](BENCHMARKS.md#windows-hostname-resolution)
+   distinguishes the elided Goose checks from the adapter validation
+   and result comparisons visible in the measured loop.
+4. The [optional matched live controls](BENCHMARKS.md#matched-c-and-rust-live-controls)
+   record separate C++ and Rust implementations with the same Windows
+   resolution workload and output checks, including commands, versions
+   and raw batches. The default benchmark and CI suite use the existing
+   Goose and MSVC toolchain.

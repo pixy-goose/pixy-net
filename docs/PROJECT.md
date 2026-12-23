@@ -49,7 +49,9 @@ PR #7 merged at `3c1d0a4`.
 can use the same caller-owned IPv4 and IPv6 results. Debug and optimized
 stress tests, native fault injection and AddressSanitizer checks passed
 locally. The [measurements](BENCHMARKS.md#windows-hostname-resolution)
-cover localhost and replayed results. Review remains open.
+cover localhost and replayed results, with optional matched C++ and Rust
+controls. The [independent review findings](PIXY-005.4.md#independent-review-and-resolutions)
+were addressed on PR #8.
 
 ## Design priorities
 
