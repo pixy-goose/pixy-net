@@ -1,6 +1,7 @@
 // This executable links an instrumented copy of the adapter in isolation.
 extern fn native_checks() -> i32;
 extern fn dns_checks() -> i32;
+extern fn dns_bench_checks() -> i32;
 extern fn check_slice(src: const u8[:], dst: u8[:], count: i32&, token: u64&) -> i32;
 
 fn main() {
@@ -17,5 +18,8 @@ fn main() {
     let fault = dns_checks();
     if fault != 0 { print("dns_checks.c failure at line ", fault); }
     assert(fault == 0);
-    print("native clock, deadline, resolver and ABI checks passed");
+    let benchmark = dns_bench_checks();
+    if benchmark != 0 { print("dns_bench_checks.c failure at line ", benchmark); }
+    assert(benchmark == 0);
+    print("native clock, deadline, resolver, benchmark cleanup and ABI checks passed");
 }

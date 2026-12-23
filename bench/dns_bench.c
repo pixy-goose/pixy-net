@@ -7,6 +7,9 @@ static int64_t replays;
 
 static __declspec(noinline) int replay_lookup(PCWSTR name, PCWSTR service,
                                               const ADDRINFOW *hints, ADDRINFOW **head) {
+    (void)name;
+    (void)service;
+    (void)hints;
     ++replays;
     *head = snapshot;
     return 0;
@@ -48,9 +51,16 @@ int64_t dns_prepare(int32_t filter, px_endpoints dst) {
     ADDRINFOW hints = {0};
     hints.ai_family = native_family(filter);
     replays = 0;
-    int err = GetAddrInfoW(L"localhost", NULL, &hints, &snapshot);
-    if (err) return -err;
-    return materialize(snapshot, hints.ai_family, 443, dst);
+    if (snapshot) return -1;
+    ADDRINFOW *head = NULL;
+    int err = GetAddrInfoW(L"localhost", NULL, &hints, &head);
+    int64_t count = err ? -err : materialize(head, hints.ai_family, 443, dst);
+    if (count <= 0) {
+        if (head) FreeAddrInfoW(head);
+        return count;
+    }
+    snapshot = head;
+    return count;
 }
 
 int64_t dns_finish(void) {
@@ -102,6 +112,8 @@ int64_t dns_c(bytes host, int32_t filter, int32_t port, px_endpoints expected,
 // Only the replay executable redirects Goose's px_resolve call to this
 // copy of the adapter. Keep UTF-8 conversion and all output handling.
 #define px_resolve px_replay
+#undef GetAddrInfoW
+#undef FreeAddrInfoW
 #define GetAddrInfoW replay_lookup
 #define FreeAddrInfoW(head) ((void)0)
 #include "../native/windows_dns.c"

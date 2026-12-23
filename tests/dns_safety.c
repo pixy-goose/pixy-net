@@ -6,8 +6,12 @@
 #include "dns_checks.c"
 #undef px_resolve
 
+int32_t dns_bench_checks(void);
+
 int main(void) {
     int code = dns_checks();
+    if (code) return code;
+    code = dns_bench_checks();
     if (code) return code;
     int cleanup = 0;
     CHECK(!px_start(&cleanup));

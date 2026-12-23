@@ -54,7 +54,7 @@ After running the test script, use x64 Developer PowerShell with the
 AddressSanitizer component installed.
 
 ```powershell
-cl.exe /nologo /std:c17 /O2 /W4 /Zi /Fdbuild/dns_safety_compile.pdb /fsanitize=address /Fobuild/ /Febuild/dns_safety.exe tests/dns_safety.c native/windows_dns.c native/windows_common.c ws2_32.lib
+cl.exe /nologo /std:c17 /O2 /W4 /Zi /Fdbuild/dns_safety_compile.pdb /fsanitize=address /Fobuild/ /Febuild/dns_safety.exe tests/dns_safety.c tests/dns_bench_checks.c native/windows_dns.c native/windows_common.c ws2_32.lib
 ./build/dns_safety.exe
 ```
 
