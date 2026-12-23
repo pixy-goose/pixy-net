@@ -51,6 +51,15 @@ fn connect(r: Runtime&, host: const u8[:], port: i64, timeout_ms: i32) -> Socket
     return tcp_detail::complete_open(r, raw, false, err, cleanup);
 }
 
+fn connect_endpoint(r: Runtime&, peer: const udp::Endpoint&, timeout_ms: i32) -> Socket, i32 {
+    if !r.active { return Socket {}, STATE; }
+    if timeout_ms <= 0 { return Socket {}, INVALID; }
+    var raw:     u64 = 0;
+    var cleanup: i32 = OK;
+    let err = pixy_native::connect_endpoint(peer.ip, peer.family, peer.port, peer.scope, timeout_ms, raw, cleanup);
+    return tcp_detail::complete_open(r, raw, false, err, cleanup);
+}
+
 fn local_port(r: Runtime&, s: Socket) -> i64, i32 {
     return socket_detail::local_port(r, s);
 }
