@@ -109,6 +109,12 @@ On success, `dst[..count]` contains every matching address in Windows order,
 including duplicates. Each `dns::Endpoint` is a [UDP endpoint](#udp-datagrams)
 with its own bytes, supplied port and IPv6 scope. Pass it directly to TCP
 `connect_endpoint` or UDP `send_to` on a socket of the matching family.
+An IPv4-mapped IPv6 result such as `::ffff:127.0.0.1` retains family 6.
+Windows requires a dual-stack socket to use it. PIXY's IPv6-only TCP and
+UDP sockets reject it with a native address error. Use the corresponding
+IPv4 endpoint (for example, resolve `127.0.0.1` with `dns::IPV4`) and an
+IPv4 socket for UDP. See Microsoft's [dual-stack socket rules](https://learn.microsoft.com/en-us/windows/win32/winsock/dual-stack-sockets).
+
 The caller chooses the address and any fallback policy. A saved value
 survives buffer reuse and runtime shutdown. Windows releases its list
 inside the call. The caller owns the destination slice and needs no release

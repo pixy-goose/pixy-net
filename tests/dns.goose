@@ -105,8 +105,62 @@ fn exercise(host: const u8[:], family: i32) {
     print(host, " resolved TCP and UDP, handles after 10 and 500 lookups ", warm, " ", final_count);
 }
 
+fn mapped_ipv6() {
+    var streams = tcp::Runtime {};
+    var packets = udp::Runtime {};
+    assert(streams.start() == 0 && packets.start() == 0);
+    defer {
+        assert(packets.stop() == 0 && streams.stop() == 0);
+    }
+
+    let listener, a = streams.listen("127.0.0.1", 0);
+    let receiver, b = packets.bind("127.0.0.1", 0);
+    let sender, c = packets.bind("::", 0);
+    assert(a == 0 && b == 0);
+    if c == 10047 || c == 10049 {
+        print("SKIP mapped resolver transport checks, IPv6 bind unavailable ", c);
+        return;
+    }
+    assert(c == 0);
+    let tcp_port, d = streams.local_port(listener);
+    let udp_port, e = packets.local_port(receiver);
+    assert(d == 0 && e == 0);
+
+    let mapped = "::ffff:127.0.0.1";
+    let expected, f = udp::endpoint(mapped, tcp_port);
+    var peers: dns::Endpoint[1] = [dns::Endpoint {}; 1];
+    let n, status = dns::resolve(streams, mapped, tcp_port, peers, dns::IPV6);
+    assert(f == 0 && expected.family == 6 && expected.scope == 0);
+    assert(n == 1 && status == 0 && peers[0] == expected);
+
+    // A mapped destination needs a dual-stack socket. A native address
+    // error is expected, and the failed TCP open leaves only the listener.
+    let rejected, tcp_status = streams.connect_endpoint(peers[0], 2000);
+    assert(tcp_status > 0 && !streams.valid(rejected) && streams.live == 1);
+    let m, udp_resolve_status = dns::resolve(packets, mapped, udp_port, peers);
+    assert(m == 1 && udp_resolve_status == 0 && peers[0].family == 6);
+    let sent, udp_status = packets.send_to(sender, peers[0], "hello", 1000);
+    assert(sent == 0 && udp_status > 0);
+
+    let k, ipv4_status = dns::resolve(streams, "127.0.0.1", tcp_port, peers, dns::IPV4);
+    assert(k == 1 && ipv4_status == 0);
+    let client, g = streams.connect_endpoint(peers[0], 2000);
+    assert(g == 0 && streams.valid(client));
+    let server, h = streams.accept(listener, 2000);
+    assert(h == 0 && streams.valid(server));
+
+    let p, udp_v4_status = dns::resolve(packets, "127.0.0.1", udp_port, peers, dns::IPV4);
+    assert(p == 1 && udp_v4_status == 0);
+    let tx, i = packets.send_to(receiver, peers[0], "hello", 1000);
+    var buf: u8[5] = [0; 5];
+    let rx, source, j = packets.receive_from(receiver, buf, 1000);
+    assert(i == 0 && j == 0 && tx == 5 && rx == tx && source == peers[0] && buf == "hello");
+    print("mapped IPv6 kept its family and was rejected by IPv6-only transports ", tcp_status, " ", udp_status);
+}
+
 fn main() {
     validation();
+    mapped_ipv6();
     exercise("127.0.0.1", dns::IPV4);
     exercise("::1", dns::IPV6);
 }
