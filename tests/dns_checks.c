@@ -4,7 +4,7 @@
 #include <wchar.h>
 
 static ADDRINFOW *answer;
-static int status, calls, frees, wrong_head, hint;
+static int resolver_error, calls, frees, wrong_head, hint;
 static const WCHAR *expected_name;
 
 static int lookup(PCWSTR name, PCWSTR service, const ADDRINFOW *hints, ADDRINFOW **out) {
@@ -15,7 +15,7 @@ static int lookup(PCWSTR name, PCWSTR service, const ADDRINFOW *hints, ADDRINFOW
         return WSAEINVAL;
     *out = answer;
     WSASetLastError(WSAECONNRESET);
-    return status;
+    return resolver_error;
 }
 
 static void release(ADDRINFOW *head) {
@@ -101,12 +101,12 @@ int32_t dns_checks(void) {
     int errors[] = {WSAHOST_NOT_FOUND, WSATRY_AGAIN, WSANO_RECOVERY, WSANO_DATA,
                     WSA_NOT_ENOUGH_MEMORY, WSANOTINITIALISED, WSAEAFNOSUPPORT};
     for (int i = 0; i < sizeof errors / sizeof *errors; ++i) {
-        status = errors[i];
-        CHECK(expect(host, 0, dst, status, 0));
+        resolver_error = errors[i];
+        CHECK(expect(host, 0, dst, resolver_error, 0));
     }
     answer = nodes;
-    CHECK(expect(host, 0, dst, status, 0)); // Error with a partial allocation.
-    status = 0;
+    CHECK(expect(host, 0, dst, resolver_error, 0)); // Error with a partial allocation.
+    resolver_error = 0;
     px_endpoints empty = {NULL, 0}, small = {peers + 1, 2};
     CHECK(expect(host, 0, empty, PX_NO_SPACE, 3));
     CHECK(expect(host, 0, small, PX_NO_SPACE, 3));
