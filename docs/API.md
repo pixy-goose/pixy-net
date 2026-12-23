@@ -1,7 +1,8 @@
 # PIXY Net API for Goose v2026.6
 
 Use a local checkout and import `pixy_net` from the program's root file.
-See [UDP datagrams](#udp-datagrams) for the datagram API. The TCP example
+See [hostname resolution](#hostname-resolution) and [UDP datagrams](#udp-datagrams).
+The TCP example
 below uses a path relative to that file. Build with `goose build` and MSVC on
 Windows x64. The package sidecar selects the Windows adapter and Ws2_32.
 
@@ -58,6 +59,7 @@ open returns an invalid socket. Ports and byte counts use `i64`.
 | `listen(host, port, backlog = 128)` | Socket, status. Positive `i32` backlog. Port zero requests an ephemeral port. |
 | `local_port(s)` | Port, status. Available on listeners and streams. |
 | `connect(host, port, ms)` | Connected socket, status. Port 1–65535. |
+| `connect_endpoint(peer, ms)` | Connected socket, status. Uses one binary destination including its IPv6 scope. |
 | `accept(listener, ms)` | New stream, status. Listener remains open. |
 | `send(s, src, ms)` | Count, status. One successful send at most. |
 | `send_all(s, src, ms)` | Count, status. Continue until all bytes have been submitted or an error occurs. |
@@ -76,9 +78,59 @@ Even after failed startup, call `stop()` if `cleanup_error()` is nonzero
 to balance the startup reference before restarting. Explicit close and stop
 failures are returned directly.
 
-Pass numeric IPv4 or IPv6 text as `const u8[:]`. DNS, bracketed addresses,
-zone IDs and dual-stack listeners are outside this API. Use separate
-listeners for each family. TCP_NODELAY is enabled on streams.
+Pass numeric IPv4 or IPv6 text as `const u8[:]` to `listen` and `connect`.
+These calls reject hostnames, brackets and zone IDs. Resolve names explicitly
+and pass one result to `connect_endpoint`. Use separate listeners for each
+family. TCP_NODELAY is enabled on streams.
+
+## Hostname resolution
+
+Call `dns::resolve(r, host, port, dst, family = dns::ANY)` with a started
+`tcp::Runtime` or `udp::Runtime`. The result is an `i64` count and an `i32`
+status. Use `dns::IPV4` or `dns::IPV6` to restrict the results. The Windows
+resolver accepts hostnames and numeric IP addresses. Supply 1–254 UTF-8
+bytes as `const u8[:]`, without a terminating or embedded NUL, and a numeric
+destination port from 1 to 65535 as `i64`. Windows controls name syntax,
+search suffixes, cache, hosts file, DNS and address ordering.
+
+For example, given a started TCP runtime `r` and a server on IPv4 loopback,
+this function tries the first address and returns the connection and status.
+
+```goose
+fn connect_local(r: tcp::Runtime&, port: i64) -> tcp::Socket, i32 {
+    var peers: dns::Endpoint[8] = [dns::Endpoint {}; 8];
+    let count, err = dns::resolve(r, "localhost", port, peers, dns::IPV4);
+    if err != dns::OK { return tcp::Socket {}, err; }
+    return r.connect_endpoint(peers[0], 2000);
+}
+```
+
+On success, `dst[..count]` contains every matching address in Windows order,
+including duplicates. Each `dns::Endpoint` is a [UDP endpoint](#udp-datagrams)
+with its own bytes, supplied port and IPv6 scope. Pass it directly to TCP
+`connect_endpoint` or UDP `send_to` on a socket of the matching family.
+The caller chooses the address and any fallback policy. A saved value
+survives buffer reuse and runtime shutdown. Windows releases its list
+inside the call. The caller owns the destination slice and needs no release
+operation. The unused tail and, on any error, the entire slice stay intact.
+
+| Status | Count and meaning |
+| --- | --- |
+| `dns::OK` (0) | Positive number of endpoints written. |
+| `dns::INVALID` (−1) | Zero. Empty, oversized or NUL-containing input, invalid port or unknown family filter. |
+| `dns::STATE` (−5) | Zero. Runtime inactive. |
+| `dns::NO_SPACE` (−7) | Required capacity for this answer. A zero-length slice also gives this sizing result. Retry with more space. A fresh lookup can return a different count. |
+| `dns::NO_ADDRESS` (−8) | Zero. Successful provider response with no matching IP addresses. |
+| `dns::BAD_RESULT` (−9) | Zero. A matching native address is absent, short or inconsistent with its family. |
+| Positive | Zero. Original resolver error such as 11001 or 11002, or Win32 conversion error such as 1113 for malformed UTF-8. |
+
+**Blocking and cancellation.** The calling thread waits for synchronous
+Windows resolution, including provider retries. PIXY offers no lookup
+deadline or cancellation. TCP and UDP timeouts start with their respective
+socket operations. A caller that must keep servicing work can use a separate
+worker with its own runtime and pass back endpoint values. Abandoning a
+wait for that worker leaves its lookup running. Let the call return before
+reusing its buffer or stopping its runtime.
 
 ## Transfers and errors
 

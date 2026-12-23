@@ -42,7 +42,14 @@ numeric IPv4 and IPv6, immediate attempts and bounded waits. See
 [four independent review findings](PIXY-005.3.md#independent-review-and-resolutions).
 The Windows stress suites passed. Short idle waits remain subject to
 [Windows scheduling latency](BENCHMARKS.md#windows-timeout-distribution).
-Merge approval remains open.
+PR #7 merged at `3c1d0a4`.
+
+[PIXY-005.4](PIXY-005.4.md) adds blocking Windows x64
+[hostname resolution](API.md#hostname-resolution) after UDP. TCP and UDP
+can use the same caller-owned IPv4 and IPv6 results. Debug and optimized
+stress tests, native fault injection and AddressSanitizer checks passed
+locally. The [measurements](BENCHMARKS.md#windows-hostname-resolution)
+cover localhost and replayed results. Review remains open.
 
 ## Design priorities
 
