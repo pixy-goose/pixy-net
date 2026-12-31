@@ -1,5 +1,83 @@
 # PIXY Net measurements
 
+## Windows IOCP datagram loops
+
+This [benchmark](../scripts/benchmark-iocp.ps1) compares the [Goose API](IOCP.md),
+a [native C event loop](../bench/io_bench.c), the same loop compiled as
+C++17 and a [Rust event loop](../bench/io_bench.rs) over the same C driver.
+It measures client code plus real overlapped Winsock I/O. It cannot isolate
+backend cost or rank independent implementations of Windows networking.
+
+From the root with the [usual prerequisites](../README.md#build-and-test),
+run the first command. The second additionally requires x64 Developer
+PowerShell and Rust targeting `x86_64-pc-windows-msvc`.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark-iocp.ps1 -Trials 8
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/benchmark-iocp.ps1 -Supplemental -Trials 8
+```
+
+The [runner](../bench/io_bench.py) rotates the starting workload and
+method each trial. Each fresh process binds a single exclusive IPv4
+loopback socket, posts one or eight receives, sends that many datagrams
+to itself and drains all their completions before the next window.
+Every method uses 1,200-byte slots, 16-event batches, a two-second wait
+and the same QPC clock. After 256 warmup datagrams, time 4,096 more.
+Timers include tagging, submission, native staging, polling, take and
+validation. Setup and shutdown are outside. Validate request identity,
+operation kind, status, count, source endpoint, unique window position
+and the full payload with phase and window tags. Flipping the last byte
+of the first measured receive must fail each case with a corruption
+diagnostic before timings are accepted.
+
+[Recorded run](../bench/results/iocp-windows-x64.csv) on Windows x64
+build 26300, AMD Ryzen 7 7435HS, Balanced power plan. Goose v2026.6
+`-O2`, MSVC 19.52.37029 `/O2` for C and C++ (`/std:c++17 /EHsc`),
+rustc 1.96.0 (LLVM 22.1.2, edition 2024, `-C opt-level=3`). The C
+baseline runs inside the Goose executable. Both optional programs
+link the same separately compiled MSVC driver objects.
+
+Values are median microseconds per datagram with the range of eight
+trial means. Divide `ElapsedUs` by `Datagrams` before taking the median.
+Each datagram generates one send and one receive completion.
+
+| Bytes | Depth | PIXY | C | C++ | Rust |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 1 | 18.957 (18.114-21.406) | 19.230 (16.449-24.906) | 19.657 (18.139-24.372) | 19.570 (17.994-23.140) |
+| 64 | 8 | 17.740 (16.552-22.519) | 19.380 (17.231-23.740) | 18.366 (16.998-25.559) | 18.832 (16.893-23.577) |
+| 1200 | 1 | 21.049 (19.138-27.672) | 19.498 (18.577-29.376) | 19.362 (18.472-28.167) | 21.283 (18.058-27.293) |
+| 1200 | 8 | 18.574 (18.054-22.901) | 19.822 (17.987-27.913) | 18.012 (17.599-21.620) | 18.564 (17.020-22.266) |
+
+All 16 corruption checks and 128 measured batches passed. Dequeues
+per 4,096 datagrams fell from 4,096 to 512 at depth eight. All language
+ranges overlap within each case. Elapsed times varied across runs.
+The measurements do not control for other workloads or scheduling. These trials establish neither a language advantage
+nor end-to-end service latency or saturated link throughput.
+
+### Compiler inspection
+
+In x64 Developer PowerShell run
+
+```powershell
+. ./scripts/common.ps1
+Build-PixyProgram bench/io_bench.goose io_bench '-O2 --stats --bce-lines'
+Get-ChildItem "$env:GOOSE_HOME/build" -Recurse -Filter '*.obj' |
+    Where-Object { $_.BaseName -match '^(io_bench|windows_iocp)' } |
+    ForEach-Object { dumpbin.exe /disasm $_.FullName > "build/$($_.BaseName).asm" }
+```
+
+The [Goose loop](../bench/io_bench.goose) borrows payload slices once
+and checks their lengths and depth before timing. Iterating the event
+slice by reference avoids a copy of each 56-byte record. The compiler
+reported 19 of 19 index and five of seven slice checks elided across
+the benchmark. The two remaining slice checks occur outside the timed
+loop. Generated C and the optimized object retained native receive,
+send, poll and take calls and output validation. Poll crosses the ABI
+once per batch. The driver allocates at startup and packs each outgoing
+address directly into its stable request. Send and take copy payloads.
+The separate reply path reuses a received payload and is outside this
+measurement.
+
 ## Windows hostname resolution
 
 Run the [resolver benchmark](../scripts/benchmark-dns.ps1) from the repository

@@ -32,6 +32,13 @@ failures, resets and delayed readers. Append `-Stress` to either test
 command to run five additional passes of the lifecycle, error, transfer
 and delayed-reader tests.
 
+## Experimental completion API
+
+The [Windows IOCP driver](docs/IOCP.md) supports asynchronous datagram
+submission, batch polling and replies from native receive storage.
+See [matched event loops](docs/BENCHMARKS.md#windows-iocp-datagram-loops)
+for the optional benchmark comparisons.
+
 ## Run the examples
 
 After the tests, run `.\build\echo_server.exe 9000` and then

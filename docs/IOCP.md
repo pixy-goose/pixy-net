@@ -59,8 +59,10 @@ calls never retain a Goose pointer.
 
 The [adapter](../native/windows_iocp.c) associates overlapped UDP sockets
 with a private [IOCP](https://learn.microsoft.com/en-us/windows/win32/fileio/i-o-completion-ports).
-A single allocation holds the slot table and a separate contiguous payload
-region. A free list and the slot bits of a fresh process ticket give
+A single allocation holds 64 request records of 112 bytes and a separate
+contiguous payload region. Sends pack addresses directly into each
+request's IPv4/IPv6 union. See [measurements and generated code](BENCHMARKS.md#windows-iocp-datagram-loops).
+A free list and the slot bits of a fresh process ticket give
 constant-time access. The thread-local owner validates the full identity
 before touching an operation. In-flight slots are stable even on
 immediate success. The driver leaves completion suppression disabled.
@@ -81,7 +83,8 @@ guards, empty packets, stale tokens, owner isolation, capacity, timeout
 and shutdown. IPv4 and IPv6 ran. One local run drained 64 canceled
 requests in two batches. Batch size depends on timing.
 The [controlled tests](../tests/iocp_faults.c) cover creation, association,
-submit, close, drain and cleanup failures, live truncation and 128
+submission, failed reply recovery, retirement during delivery, close,
+drain and cleanup failures, live truncation and 128
 protected-page rounds. From x64 Developer PowerShell after the suite,
 repeat the native AddressSanitizer check with
 
@@ -90,5 +93,8 @@ cl.exe /nologo /std:c17 /W4 /WX /O2 /Zi /fsanitize=address /DPIXY_STANDALONE /Fo
 ./build/io_safety.exe
 ```
 
-The native test passed. Windows loopback is the verified scope. Physical
+The native test passed. A separate local ASan client repeatedly opened
+all 16 sockets, posted 63 receives, sent from a guarded buffer and
+stopped with outstanding work. It completed 150 cycles with handle
+samples of 104 at both cycles 10 and 150. The client was a review probe. Windows loopback is the verified scope. Physical
 networks, provider variations and async TCP remain unverified.
