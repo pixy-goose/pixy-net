@@ -13,8 +13,9 @@ The audit predates the Windows implementation.
 
 [PIXY-004](PIXY-004.md) implements a [synchronous TCP API](API.md) on
 Windows x64 using Goose v2026.6. IPv4 and IPv6 loopback, reconnects,
-error handling and large transfers passed local tests. See the
-[measurements](BENCHMARKS.md) for the matched native C comparison.
+error handling and large transfers passed local tests. Both families
+also passed the [guarded partial EOF test](PIXY-004.md#guarded-partial-eof).
+See the [measurements](BENCHMARKS.md) for the matched native C comparison.
 The [seven review revisions](PIXY-004.md) merged in
 [PR #2](https://github.com/pixy-goose/pixy-net/pull/2).
 [PIXY-005.2](PIXY-005.2.md) extracted the shared Windows socket foundation

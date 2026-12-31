@@ -164,7 +164,10 @@ acceptance only.
 | Positive | Native Winsock error code, including refused connections and resets. |
 
 After a partial write, retry only `src[count..]` if the error permits it.
-After a partial read, process `dst[..count]`. For a graceful exchange,
+When `receive_exact` returns a partial read, including `tcp::EOF`, only
+`dst[..count]` contains newly received bytes. The suffix `dst[count..]`
+and bytes outside the supplied slice retain their original values.
+For a graceful exchange,
 finish sending, call `shutdown_write`, read through EOF and then close.
 The example server sees the client's FIN before sending its own. A FIN
 from the client only ends its writes. Neither that FIN nor a successful
