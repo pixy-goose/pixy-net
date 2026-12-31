@@ -58,6 +58,13 @@ cover localhost and replayed results, with optional matched C++ and Rust
 controls. The [independent review findings](PIXY-005.4.md#independent-review-and-resolutions)
 were addressed on PR #8.
 
+## Experimental asynchronous I/O
+
+The Windows [completion driver](IOCP.md) supports overlapped UDP,
+bounded batch delivery and socket retirement. Windows x64 debug and
+optimized suites and native AddressSanitizer passed on loopback.
+It works independently of a future scheduler.
+
 ## Design priorities
 
 - **Performance** — Identify the workloads that matter and measure their cost.

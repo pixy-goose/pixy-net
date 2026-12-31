@@ -32,6 +32,47 @@ static int32_t px_status(int result) {
     return result == SOCKET_ERROR ? WSAGetLastError() : 0;
 }
 
+// Goose packs even nested arrays. A caller can lend a slice inside a struct
+// whose leading field is a single byte.
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t ip[16];
+    int32_t family;
+    int32_t port;
+    uint32_t scope;
+} px_endpoint;
+#pragma pack(pop)
+
+typedef struct { px_endpoint *data; int64_t len; } px_endpoints;
+static_assert(sizeof(px_endpoint) == 28 && offsetof(px_endpoint, ip) == 0 &&
+              offsetof(px_endpoint, family) == 16 && offsetof(px_endpoint, port) == 20 &&
+              offsetof(px_endpoint, scope) == 24, "Goose endpoint stride and fields");
+static_assert(sizeof(px_endpoints) == 16 && offsetof(px_endpoints, len) == 8,
+              "Goose endpoint slice");
+
+// Public endpoints use network-order octets and host-order scalars. Shared by
+// synchronous and overlapped datagram operations.
+static inline int px_unpack_peer(const SOCKADDR *src, bytes ip, int32_t *family,
+                                 int32_t *port, uint32_t *scope) {
+    if (src->sa_family == AF_INET) {
+        const SOCKADDR_IN *v4 = (const SOCKADDR_IN *)src;
+        memcpy(ip.data, &v4->sin_addr, 4);
+        memset(ip.data + 4, 0, 12);
+        *family = 4;
+        *port = ntohs(v4->sin_port);
+        *scope = 0;
+    } else if (src->sa_family == AF_INET6) {
+        const SOCKADDR_IN6 *v6 = (const SOCKADDR_IN6 *)src;
+        memcpy(ip.data, &v6->sin6_addr, 16);
+        *family = 6;
+        *port = ntohs(v6->sin6_port);
+        *scope = v6->sin6_scope_id;
+    } else {
+        return WSAEAFNOSUPPORT;
+    }
+    return 0;
+}
+
 int32_t px_start(int32_t *cleanup);
 int32_t px_stop(void);
 int32_t px_close(uint64_t s);

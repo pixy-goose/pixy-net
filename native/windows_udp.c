@@ -1,29 +1,6 @@
 #include "windows_internal.h"
 enum { UDP_SHORT_SEND = -6 };
 
-// Public endpoints use network-order octets and host-order scalars. Only
-// this translation unit needs the SDK's address layout for UDP.
-static int unpack_peer(const SOCKADDR_STORAGE *src, bytes ip, int32_t *family,
-                       int32_t *port, uint32_t *scope) {
-    if (src->ss_family == AF_INET) {
-        const SOCKADDR_IN *v4 = (const SOCKADDR_IN *)src;
-        memcpy(ip.data, &v4->sin_addr, 4);
-        memset(ip.data + 4, 0, 12);
-        *family = 4;
-        *port = ntohs(v4->sin_port);
-        *scope = 0;
-    } else if (src->ss_family == AF_INET6) {
-        const SOCKADDR_IN6 *v6 = (const SOCKADDR_IN6 *)src;
-        memcpy(ip.data, &v6->sin6_addr, 16);
-        *family = 6;
-        *port = ntohs(v6->sin6_port);
-        *scope = v6->sin6_scope_id;
-    } else {
-        return WSAEAFNOSUPPORT;
-    }
-    return 0;
-}
-
 int32_t px_udp_endpoint(bytes host, bytes ip, int32_t *family) {
     if (ip.len != 16) return INVALID_INPUT;
     SOCKADDR_STORAGE addr;
@@ -32,7 +9,7 @@ int32_t px_udp_endpoint(bytes host, bytes ip, int32_t *family) {
     if (err) return err;
     int32_t port;
     uint32_t scope;
-    return unpack_peer(&addr, ip, family, &port, &scope);
+    return px_unpack_peer((const SOCKADDR *)&addr, ip, family, &port, &scope);
 }
 
 int32_t px_udp_bind(bytes host, int32_t port, uint64_t *out, int32_t *cleanup) {
@@ -96,7 +73,7 @@ static int32_t receive_until(uint64_t s, bytes dst, int64_t deadline, int32_t *c
         if (err && err != WSAEMSGSIZE) return err;
         // WSAEMSGSIZE consumes the message and fills the available prefix.
         // A successful zero is an empty packet, including with a zero cap.
-        int status = unpack_peer(&from, ip, family, port, scope);
+        int status = px_unpack_peer((const SOCKADDR *)&from, ip, family, port, scope);
         if (status && !err) return status;
         *count = err ? cap : n;
         return err;

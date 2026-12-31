@@ -178,6 +178,11 @@ receiver closes its write side. Bound the wait and handle timeout or reset.
 See the runnable [server](../examples/echo_server.goose) and
 [client](../examples/echo_client.goose).
 
+## Asynchronous UDP
+
+The experimental [Windows completion API](IOCP.md) uses dedicated
+sockets. It can reuse an existing UDP endpoint value.
+
 ## UDP datagrams
 
 Use a local `udp::Runtime` and copyable `udp::Socket` tokens. Each runtime

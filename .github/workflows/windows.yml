@@ -40,5 +40,7 @@ jobs:
         run: ./scripts/benchmark-udp.ps1 -Trials 1
       - name: Exercise idle UDP and native readiness measurements
         run: ./scripts/benchmark-timeouts.ps1 -Samples 12
+      - name: Verify IOCP completion batches and corruption controls
+        run: ./scripts/benchmark-iocp.ps1 -Trials 1
       - name: Verify live and replayed localhost resolver benchmarks
         run: ./scripts/benchmark-dns.ps1 -Trials 1
