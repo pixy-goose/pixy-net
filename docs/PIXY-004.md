@@ -16,6 +16,17 @@ converted Goose sources to CRLF. Pinning LF in `.gitattributes` resolved
 the format failure. The test commands are in the [README](../README.md).
 The [benchmark report](BENCHMARKS.md) includes the observed variance.
 
+### Guarded partial EOF
+
+The [loopback smoke test](../tests/smoke.goose) requests eight bytes
+between two guard bytes. After the client sends `hello` and shuts down
+writes, `receive_exact` reports five bytes and `tcp::EOF`. The test checks
+the payload, both guards and all three unused bytes against their expected
+values. The client still receives the reply `ok`.
+
+On Windows x64 with Goose v2026.6, the debug and optimized suites each
+passed 100 cycles on 127.0.0.1 and 100 on ::1. Neither run skipped IPv6.
+
 ## PIXY-004-R · Revision of 98fdfbb
 
 - [x] R01 Replace the coarse clock and reject expired attempts. A 10 ms

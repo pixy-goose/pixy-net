@@ -35,9 +35,12 @@ fn exercise(host: const u8[:], optional_v6: bool) {
         let sent, e = r.send_all(client, "hello", 1000);
         assert(sent == 5 && e == 0);
         assert(r.shutdown_write(client) == 0);
-        var bytes: u8[8] = [0; 8];
-        let got, f = r.receive_exact(peer, bytes, 1000);
-        assert(got == 5 && f == tcp::EOF && bytes[..5] == "hello");
+        // Request eight bytes between guards. FIN follows the fifth byte.
+        var bytes: u8[10] = [0xa5; 10];
+        let got, f = r.receive_exact(peer, bytes[1..9], 1000);
+        assert(got == 5 && f == tcp::EOF && bytes[1..6] == "hello");
+        assert(bytes[0] == 0xa5 && bytes[9] == 0xa5);
+        for untouched in bytes[6..9] { assert(untouched == 0xa5); }
         // FIN leaves the other direction open.
         let n, j = r.send_all(peer, "ok", 1000);
         assert(n == 2 && j == 0);
@@ -56,7 +59,7 @@ fn exercise(host: const u8[:], optional_v6: bool) {
     print(host, " process handles after 5 and 100 cycles ", warm, " ", final_count);
     assert(final_count <= warm + 8);
     assert(r.stop() == 0 && r.live == 0 && !r.valid(listener));
-    print(host, " 100 cycles passed");
+    print(host, " 100 cycles passed including guarded partial EOF and reverse replies");
 }
 
 fn main() {
