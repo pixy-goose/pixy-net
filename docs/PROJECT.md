@@ -29,6 +29,10 @@ Windows TCP adapter returns `WSAENETDOWN` from the shared readiness
 helper when `select()` fails after `recv()` would block, with zero bytes
 transferred and a single receive attempt.
 
+The [TCP reset test](PIXY-004.md#abortive-close-and-recovery) passed on
+IPv4 and IPv6 loopback. The listener accepted a new connection after
+each reset.
+
 The [TCP runtime isolation regression](PIXY-005.2.md#tcp-runtime-isolation)
 passed on IPv4 loopback in the debug and optimized Windows x64 stress
 suites.

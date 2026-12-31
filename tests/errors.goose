@@ -6,8 +6,19 @@ extern "ws2_32" {
     fn setsockopt(s: u64, level: i32, opt: i32, value: const i32&, len: i32) -> i32;
 }
 
-fn reset_peer(r: tcp::Runtime&, listener: tcp::Socket, port: i64) {
-    let client, a = r.connect("127.0.0.1", port, 2000);
+fn reset_peer(host: const u8[:], optional_v6: bool) {
+    var r = tcp::Runtime {};
+    assert(r.start() == 0);
+    let listener, status = r.listen(host, 0);
+    if optional_v6 && (status == 10047 || status == 10049) {
+        print("SKIP IPv6 reset loopback unavailable ", status);
+        assert(r.stop() == 0);
+        return;
+    }
+    assert(status == 0);
+    let port, local = r.local_port(listener);
+    assert(local == 0 && port > 0);
+    let client, a = r.connect(host, port, 2000);
     let peer, b = r.accept(listener, 2000);
     assert(a == 0 && b == 0);
     // Windows x64 LINGER { onoff=1, seconds=0 }.
@@ -16,7 +27,20 @@ fn reset_peer(r: tcp::Runtime&, listener: tcp::Socket, port: i64) {
     assert(r.close(client) == 0);
     var dst: u8[1] = [0];
     let got, err = r.receive(peer, dst, 2000);
-    assert(got == 0 && err == 10054 && r.close(peer) == 0);
+    assert(got == 0 && err == 10054);
+    assert(r.close(peer) == 0 && !r.valid(peer) && r.live == 1);
+
+    // Reuse the same listener after WSAECONNRESET.
+    let fresh, c = r.connect(host, port, 2000);
+    assert(c == 0);
+    let accepted, d = r.accept(listener, 2000);
+    assert(d == 0 && r.live == 3 && !r.valid(peer) && !r.valid(client));
+    let sent, e = r.send_all(fresh, "x", 1000);
+    assert(sent == 1 && e == 0);
+    let received, f = r.receive_exact(accepted, dst, 1000);
+    assert(received == 1 && f == 0 && dst == "x");
+    assert(r.stop() == 0 && r.live == 0);
+    print(host, " reset and recovery passed, status ", err);
 }
 
 // Supply an actual owned handle at the point where the adapter reports a
@@ -67,6 +91,8 @@ fn rollback() {
 
 fn main() {
     rollback();
+    reset_peer("127.0.0.1", false);
+    reset_peer("::1", true);
     var r = tcp::Runtime {};
     let unopened, init_err = r.listen("127.0.0.1", 0);
     assert(init_err == tcp::STATE && !r.valid(unopened));
@@ -88,7 +114,6 @@ fn main() {
     assert(a == 0);
     let port, b = r.local_port(listener);
     assert(b == 0 && port > 0);
-    reset_peer(r, listener, port);
     let duplicate, conflict = r.listen(host, port);
     assert(conflict > 0 && !r.valid(duplicate) && r.live == 1);
     let before = clock_ns();

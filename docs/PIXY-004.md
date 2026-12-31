@@ -61,3 +61,17 @@ address-family run. The [benchmark report](BENCHMARKS.md) records
 the corrected comparison and its limitations.
 
 Independent re-review required before merge. No release.
+
+### Abortive close and recovery
+
+The [error tests](../tests/errors.goose) use zero-time linger to force
+an abortive client close. The peer must receive zero bytes and
+`WSAECONNRESET` (10054). Closing the peer leaves only the listener live.
+The test reconnects to that listener, verifies that both old connection
+tokens stay invalid, transfers a byte and stops the runtime with no live
+sockets.
+
+On Windows x64 with Goose v2026.6, both debug and optimized suites
+observed 10054 and passed recovery on 127.0.0.1 and ::1. Neither run
+skipped IPv6. Only an IPv6 listen failure with 10047 or 10049 permits
+a skip.
