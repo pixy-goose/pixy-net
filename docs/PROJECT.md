@@ -10,6 +10,8 @@ The [PIXY-002 feasibility audit](ARCHITECTURE.md#pixy-002-feasibility-audit)
 has been reviewed. All eight Goose v2026.6 samples cited in the audit
 passed on Windows x64. The audit's custom probes were temporary.
 The audit predates the Windows implementation.
+The [async compiler probes](ASYNC.md#compiler-evidence) exercise
+completion records, coroutine frames, typed indices and thread isolation.
 
 [PIXY-004](PIXY-004.md) implements a [synchronous TCP API](API.md) on
 Windows x64 using Goose v2026.6. IPv4 and IPv6 loopback, reconnects,
