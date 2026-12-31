@@ -93,3 +93,11 @@ lookup. Reuse the UDP endpoint representation and add a binary TCP connect
 path to preserve scopes and avoid text conversion. See the
 [architecture](ARCHITECTURE.md#windows-hostname-resolution) and
 [measurements](BENCHMARKS.md#windows-hostname-resolution).
+
+## D009 Completion delivery and scheduling
+
+**Proposed.** Keep operation and buffer ownership inside Net. Deliver
+bounded batches to an application loop or a future scheduler. The
+[feasibility study](ASYNC.md) records compiler constraints, Windows
+ownership rules and the cost of cross-thread queues. Scheduling policy
+and experimental coroutine types stay outside the transport API.

@@ -3,6 +3,9 @@
 PIXY Net follows the **complete-modular** architecture recorded in
 [D003](DECISIONS.md#d003-complete-modular-architecture).
 
+The [async feasibility study](ASYNC.md) proposes how to separate
+completion delivery in Net from scheduling in a future Runtime.
+
 ## Working interpretation (TBD)
 
 The proposed goal is for modules to work together as a complete networking

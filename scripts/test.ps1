@@ -7,6 +7,8 @@ foreach ($name in 'native','smoke','errors','transfers','udp','udp_lifetime','dn
     Build-PixyProgram "tests/$name.goose" $name $flags
     Invoke-PixyProcess "$build/$name.exe" '' 30
 }
+Build-PixyProgram tests/async_probe.goose async_probe $flags
+Invoke-PixyProcess "$build/async_probe.exe" '' 15
 Build-PixyProgram examples/udp_echo.goose udp_echo $flags
 Invoke-PixyProcess python.exe '-I -B tests/peers.py udp' 40
 Build-PixyProgram examples/echo_server.goose echo_server $flags
