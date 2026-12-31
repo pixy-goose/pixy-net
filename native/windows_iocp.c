@@ -1,33 +1,25 @@
 // Thread-affine Windows completion driver. The port is private. Each packet
 // carries the address of one stable request in this owner's allocation.
-#include "windows_internal.h"
+#include "windows_iocp.h"
 #include <stdlib.h>
 
 enum { SOCKETS = 16, REQUESTS = 64, BATCH = 32 };
 enum { CLOSED = -4, STATE = -5, SHORT_SEND = -6, FULL = -7 };
 enum { RX = 1, TX = 2, READY = 3 };
 
-#pragma pack(push, 1)
-typedef struct {
-    int64_t request, socket;
-    int32_t kind, count, status;
-    px_endpoint peer;
-} completion;
-#pragma pack(pop)
-typedef struct { completion *data; int64_t len; } completions;
-static_assert(sizeof(completion) == 56 && offsetof(completion, peer) == 28 &&
-              sizeof(completions) == 16, "Goose completion ABI");
-
 typedef struct { SOCKET raw; int64_t id; } channel;
 typedef struct {
     OVERLAPPED ov;
     WSABUF buf;
-    SOCKADDR_STORAGE address;
+    SOCKADDR_INET address;
     int addrlen;
     DWORD flags;
     int64_t id, socket;
     int state, next;
 } request;
+static_assert(sizeof(request) == 112, "bounded Windows x64 request metadata");
+static_assert((REQUESTS & (REQUESTS - 1)) == 0 && (SOCKETS & (SOCKETS - 1)) == 0,
+              "token masks require powers of two");
 typedef struct {
     HANDLE port;
     int64_t id;
@@ -226,10 +218,8 @@ int32_t px_io_send(int64_t id, int64_t socket, bytes ip, int32_t family, int32_t
     if (src.len > d->capacity || src.len > (family == 4 ? 65507 : 65527)) return WSAEMSGSIZE;
     if (d->first == REQUESTS) return FULL;
     request *r = &d->slots[d->first];
-    SOCKADDR_INET dst;
-    int err = px_pack_peer(ip, family, port, scope, &dst, &r->addrlen);
+    int err = px_pack_peer(ip, family, port, scope, &r->address, &r->addrlen);
     if (err) return err;
-    memcpy(&r->address, &dst, r->addrlen);
     r->buf.len = (ULONG)src.len;
     if (src.len) memcpy(r->buf.buf, src.data, (size_t)src.len);
     return submit(d, s, r, TX, token);
@@ -280,9 +270,9 @@ static void complete(driver *d, const OVERLAPPED_ENTRY *entry, completion *out) 
         int32_t family = 0, port = 0;
         uint32_t scope = 0;
         bytes ip = {out->peer.ip, 16};
-        int expected = r->address.ss_family == AF_INET ? sizeof(SOCKADDR_IN) : sizeof(SOCKADDR_IN6);
+        int expected = r->address.si_family == AF_INET ? sizeof(SOCKADDR_IN) : sizeof(SOCKADDR_IN6);
         out->status = r->addrlen != expected ? WSAEFAULT :
-            px_unpack_peer(&r->address, ip, &family, &port, &scope);
+            px_unpack_peer((const SOCKADDR *)&r->address, ip, &family, &port, &scope);
         if (!out->status) {
             out->peer.family = family;
             out->peer.port = port;

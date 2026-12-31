@@ -52,16 +52,16 @@ static_assert(sizeof(px_endpoints) == 16 && offsetof(px_endpoints, len) == 8,
 
 // Public endpoints use network-order octets and host-order scalars. Shared by
 // synchronous and overlapped datagram operations.
-static inline int px_unpack_peer(const SOCKADDR_STORAGE *src, bytes ip, int32_t *family,
+static inline int px_unpack_peer(const SOCKADDR *src, bytes ip, int32_t *family,
                                  int32_t *port, uint32_t *scope) {
-    if (src->ss_family == AF_INET) {
+    if (src->sa_family == AF_INET) {
         const SOCKADDR_IN *v4 = (const SOCKADDR_IN *)src;
         memcpy(ip.data, &v4->sin_addr, 4);
         memset(ip.data + 4, 0, 12);
         *family = 4;
         *port = ntohs(v4->sin_port);
         *scope = 0;
-    } else if (src->ss_family == AF_INET6) {
+    } else if (src->sa_family == AF_INET6) {
         const SOCKADDR_IN6 *v6 = (const SOCKADDR_IN6 *)src;
         memcpy(ip.data, &v6->sin6_addr, 16);
         *family = 6;

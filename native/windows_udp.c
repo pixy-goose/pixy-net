@@ -9,7 +9,7 @@ int32_t px_udp_endpoint(bytes host, bytes ip, int32_t *family) {
     if (err) return err;
     int32_t port;
     uint32_t scope;
-    return px_unpack_peer(&addr, ip, family, &port, &scope);
+    return px_unpack_peer((const SOCKADDR *)&addr, ip, family, &port, &scope);
 }
 
 int32_t px_udp_bind(bytes host, int32_t port, uint64_t *out, int32_t *cleanup) {
@@ -73,7 +73,7 @@ static int32_t receive_until(uint64_t s, bytes dst, int64_t deadline, int32_t *c
         if (err && err != WSAEMSGSIZE) return err;
         // WSAEMSGSIZE consumes the message and fills the available prefix.
         // A successful zero is an empty packet, including with a zero cap.
-        int status = px_unpack_peer(&from, ip, family, port, scope);
+        int status = px_unpack_peer((const SOCKADDR *)&from, ip, family, port, scope);
         if (status && !err) return status;
         *count = err ? cap : n;
         return err;
