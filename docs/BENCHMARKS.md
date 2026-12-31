@@ -21,12 +21,14 @@ Startup, reference capture and teardown are outside the QPC timers.
 
 The live control times `GetAddrInfoW` and `FreeAddrInfoW` with the host
 already in UTF-16 and hints ready. Each method warms up for 100 calls and
-runs 1,000 calls per trial, rotating the first method. Values are medians
+runs 1,000 calls per trial, rotating the first method. All DNS tables
+round to the nearest hundredth with ties to even. Differences use
+unrounded medians. The first table reports medians
 of six trial means, with min–max in parentheses, in **µs per lookup**.
 
 | Filter | Results | PIXY | C | Winsock lookup and release |
 | --- | ---: | ---: | ---: | ---: |
-| Any | 2 | 308.36 (295.37–319.43) | 310.80 (291.97–328.72) | 312.15 (302.30–380.54) |
+| Any | 2 | 308.36 (295.37–319.42) | 310.80 (291.96–328.72) | 312.15 (302.30–380.54) |
 | IPv4 | 1 | 289.58 (278.84–305.24) | 285.95 (283.98–349.11) | 290.20 (277.06–366.07) |
 | IPv6 | 1 | 292.11 (271.97–409.04) | 281.12 (272.13–365.12) | 284.89 (271.70–412.10) |
 
@@ -78,7 +80,7 @@ and the two passes over the result list.
 | Filter | PIXY ns/call | C ns/call | Difference of medians, ns |
 | --- | ---: | ---: | ---: |
 | Any | 48.31 | 42.82 | +5.49 |
-| IPv4 | 43.49 | 38.36 | +5.13 |
+| IPv4 | 43.49 | 38.36 | +5.12 |
 | IPv6 | 45.65 | 40.64 | +5.02 |
 
 The script writes `build/dns.csv`. For each [recorded batch](../bench/results/dns-windows-x64.csv)

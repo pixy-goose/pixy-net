@@ -59,8 +59,11 @@ int32_t dns_bench_checks(void) {
     lookup_error = 0;
 
     CHECK(dns_prepare(0, dst) == 2 && releases == 6 && snapshot == answer);
+    // Reject an overlapping capture without losing the active series' count.
+    bytes host = {(uint8_t *)"localhost", 9};
+    CHECK(dns_c(host, 0, 443, dst, 1, 1) >= 0);
     CHECK(dns_prepare(0, dst) == -1 && releases == 6 && snapshot == answer);
-    dns_finish();
+    CHECK(dns_finish() == 1);
     CHECK(releases == 7 && !wrong_head && !snapshot);
     answer = NULL;
     CHECK(dns_prepare(0, dst) == 0 && releases == 7 && !snapshot);

@@ -77,8 +77,9 @@ Goose object and adapter inspected with `dumpbin /disasm` showed one
 and a 28-byte destination advance. No per-result FFI or PIXY heap
 allocation appeared. Windows manages its own result allocation.
 
-The compiler reported 16 of 40 index checks and 6 of 10 slice checks
-elided across the test program, including the fixed first-result access.
+With the mapped-address regression included, the compiler elided 23 of
+47 index checks and 7 of 11 slice checks across the DNS test program,
+including the fixed first-result access.
 The resolver wrapper indexes no array. Typed indices require a grow-only
 global array or global root field. Callers supply local mutable buffers.
 
@@ -103,8 +104,9 @@ at `206a9e8` with four Low findings.
    materialization and releases the original head on every failure.
    The harness also frees the snapshot before reporting a failed timed
    batch. The fault test covers malformed, filtered, empty and failed
-   captures and successful cleanup. Debug, optimized and native ASan
-   checks passed.
+   captures and successful cleanup. A second preparation attempt during
+   replay leaves the active list and its call count intact. Debug,
+   optimized and native ASan checks passed.
 3. The [replay compiler evidence](BENCHMARKS.md#windows-hostname-resolution)
    distinguishes the elided Goose checks from the adapter validation
    and result comparisons visible in the measured loop.

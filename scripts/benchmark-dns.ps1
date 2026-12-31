@@ -46,7 +46,8 @@ $file = if ($Supplemental) { 'dns-supplemental.csv' } else { 'dns.csv' }
 Set-Content -LiteralPath (Join-Path $build $file) -Value $csv -Encoding ascii
 $summary = foreach ($group in ($rows | Group-Object Path,Family,Method)) {
     if ($group.Count -ne $Trials) { throw "Incomplete series $($group.Name)" }
-    $ns = @($group.Group | ForEach-Object { 1000.0 * [long]$_.ElapsedUs / [long]$_.Calls } | Sort-Object)
+    # Preserve exact midpoints when rounding replay measurements.
+    $ns = @($group.Group | ForEach-Object { [decimal]1000 * [long]$_.ElapsedUs / [long]$_.Calls } | Sort-Object)
     $mid = [math]::Floor($Trials / 2)
     $median = ($ns[$mid] + $ns[$Trials - 1 - $mid]) / 2
     [pscustomobject]@{

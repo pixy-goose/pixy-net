@@ -50,8 +50,8 @@ static int64_t materialize(const ADDRINFOW *head, int family, int port, px_endpo
 int64_t dns_prepare(int32_t filter, px_endpoints dst) {
     ADDRINFOW hints = {0};
     hints.ai_family = native_family(filter);
-    replays = 0;
     if (snapshot) return -1;
+    replays = 0;
     ADDRINFOW *head = NULL;
     int err = GetAddrInfoW(L"localhost", NULL, &hints, &head);
     int64_t count = err ? -err : materialize(head, hints.ai_family, 443, dst);
