@@ -1,6 +1,6 @@
 # PIXY Net API for Goose v2026.6
 
-Use a local checkout and import `pixy_net` from the program's root file.
+[Import the package](../README.md#use-the-package) from GitHub or a local checkout.
 See [hostname resolution](#hostname-resolution) and [UDP datagrams](#udp-datagrams).
 The TCP example
 below uses a path relative to that file. Build with `goose build` and MSVC on

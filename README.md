@@ -47,6 +47,29 @@ out after ten seconds waiting for each packet.
 
 ## Use the package
 
+A root program can [import a GitHub package](https://github.com/aardappel/goose/blob/v2026.6/docs/packages.md#2-using-a-package)
+at a specific commit. The [standalone consumer](tests/consumer.goose) uses
+the merged Windows TCP, UDP and DNS implementation.
+
+```goose
+import pixy_net from "pixy-goose/pixy-net@ac7be027f8298f17f922592af534d595b7023bff";
+```
+
+With Git available, run the following from the checkout.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/test-consumer.ps1
+```
+
+The script copies only the program to a fresh temporary directory and
+sets a private `GOOSE_HOME`. It runs `goose fetch app.goose`, checks the
+downloaded Git HEAD and runs `goose check app.goose --offline` and
+`goose build app.goose --offline --cc msvc` in debug and optimized modes.
+The package includes its Windows C sources and Winsock link settings.
+The printed directory remains available for inspection. This online
+test is separate from the offline regression suite. Changing the pin
+requires fetching again.
+
 In a program next to a `pixy-net` checkout, add
 `import pixy_net from "../pixy-net";` and build with
 `goose build path/to/program.goose --offline --cc msvc`. Adjust the

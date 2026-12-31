@@ -56,7 +56,11 @@ stress tests, native fault injection and AddressSanitizer checks passed
 locally. The [measurements](BENCHMARKS.md#windows-hostname-resolution)
 cover localhost and replayed results, with optional matched C++ and Rust
 controls. The [independent review findings](PIXY-005.4.md#independent-review-and-resolutions)
-were addressed on PR #8.
+were addressed on [PR #8](https://github.com/pixy-goose/pixy-net/pull/8).
+PRs #8, #10 and #9 merged through `ac7be02`. A fresh Goose v2026.6
+[GitHub consumer](../README.md#use-the-package) fetched that revision
+and passed both offline builds on Windows x64. The program resolved a
+numeric destination, stopped TCP and exchanged a UDP datagram.
 
 ## Design priorities
 
