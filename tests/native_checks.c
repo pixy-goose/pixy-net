@@ -91,6 +91,17 @@ static int fake_sendto(const char *data, int size, const SOCKADDR *addr, int len
     return try_io() == SOCKET_ERROR ? SOCKET_ERROR : size;
 }
 
+static int fake_connect(const SOCKADDR *addr, int len) {
+    if (check_reply) {
+        const SOCKADDR_IN6 *v6 = (const SOCKADDR_IN6 *)addr;
+        if (len != sizeof *v6 || v6->sin6_family != AF_INET6 ||
+            v6->sin6_scope_id != 17 || ntohs(v6->sin6_port) != 9000 ||
+            memcmp(&v6->sin6_addr, scoped_ip, sizeof scoped_ip))
+            return fail_with(WSAEINVAL);
+    }
+    return try_io();
+}
+
 #define WSAStartup(v,p) ((p)->wVersion = 1, 0)
 #define WSACleanup() (fail_cleanup ? fail_with(WSAENOBUFS) : 0)
 #define socket(a,k,p) ((SOCKET)42)
@@ -104,7 +115,7 @@ static int fake_sendto(const char *data, int size, const SOCKADDR *addr, int len
 #define send(s,p,n,f) try_io()
 #define recv(s,p,n,f) try_io()
 #define accept(s,a,n) ((SOCKET)try_io())
-#define connect(s,a,n) try_io()
+#define connect(s,a,n) fake_connect(a,n)
 #undef InetPtonA
 #define InetPtonA fake_pton
 #include "../native/windows_common.c"
@@ -143,6 +154,25 @@ static int parse_checks(void) {
         CHECK(px_udp_endpoint(invalid[i], ip, &family) == INVALID_INPUT);
         CHECK(!px_udp_endpoint(valid[i], ip, &family) && family == (i ? 6 : 4));
     }
+    return 0;
+}
+
+static int binary_connect_checks(void) {
+    bytes ip = {(uint8_t *)scoped_ip, 16};
+    uint64_t raw = 0;
+    int32_t cleanup = 0;
+    ticks = 10000;
+    wake = ticks + 10000;
+    check_reply = 1;
+    attempts = waits = fail_config = 0;
+    CHECK(px_connect_endpoint(ip, 6, 9000, 17, 1, &raw, &cleanup) == DEADLINE);
+    CHECK(attempts == 1 && waits == 1 && !raw && !cleanup);
+    attempts = 0;
+    fail_cleanup = 1;
+    pending_error = WSAECONNREFUSED;
+    CHECK(px_connect_endpoint(ip, 6, 9000, 17, INT_MAX, &raw, &cleanup) == WSAECONNREFUSED);
+    CHECK(attempts == 1 && waited == 2147483647000LL && raw == 42 && cleanup == WSAENOBUFS);
+    fail_cleanup = check_reply = 0;
     return 0;
 }
 
@@ -305,5 +335,7 @@ int32_t native_checks(void) {
     peer = 0;
     CHECK(px_open(host, 0, 1, 0, &peer, &cleanup) == WSAEINVAL);
     CHECK(!cleanup && !peer);
+    line = binary_connect_checks();
+    if (line) return line;
     return udp_checks();
 }

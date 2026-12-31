@@ -1,8 +1,9 @@
 # PIXY Net
 
-TCP and [native UDP](docs/PIXY-005.3.md) for Goose v2026.6 on Windows x64.
-Both use the [shared socket foundation](docs/PIXY-005.2.md). UDP supports
-immediate nonblocking calls and bounded waits. No production release yet.
+TCP, [native UDP](docs/PIXY-005.3.md) and [hostname resolution](docs/API.md#hostname-resolution)
+for Goose v2026.6 on Windows x64. Both transports use the
+[shared socket foundation](docs/PIXY-005.2.md). Resolution blocks the
+calling thread and has no cancellation or timeout. No production release yet.
 
 ## Build and test
 
@@ -24,6 +25,8 @@ families, errors, 100 connection cycles per family, short transfers, a
 case reports a skip if the family or loopback address is unavailable.
 The UDP tests cover message boundaries, empty packets, sender addresses,
 truncation, size limits, timeouts, lifetime and independent Python peers.
+Resolver tests use localhost, numeric inputs and controlled Windows
+responses, so CI can run without public DNS.
 The suite also checks the native ABI, simulated deadline and cleanup
 failures, resets and delayed readers. Append `-Stress` to either test
 command to run five additional passes of the lifecycle, error, transfer
@@ -49,8 +52,9 @@ In a program next to a `pixy-net` checkout, add
 `goose build path/to/program.goose --offline --cc msvc`. Adjust the
 relative import to point at the directory containing `pixy_net.goose`.
 
-See the [TCP and UDP API](docs/API.md) for timeouts, lifetime rules and partial
+See the [API](docs/API.md) for timeouts, lifetime rules and partial
 results. [Benchmark notes](docs/BENCHMARKS.md) explain how to reproduce
+the [resolver trials](docs/BENCHMARKS.md#windows-hostname-resolution),
 the TCP comparison, [UDP trials](docs/BENCHMARKS.md#udp-loopback-comparison)
 and [idle timeout distributions](docs/BENCHMARKS.md#windows-timeout-distribution).
 [Project status](docs/PROJECT.md) and

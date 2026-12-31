@@ -13,7 +13,7 @@ is provisional pending review.
 - [x] Exercise native faults, ownership, rollback, interoperation and stress.
 - [x] Compare against direct Winsock and rerun TCP regressions.
 - [x] Review `2dfbdae` independently and address all four findings.
-- [ ] Obtain explicit approval to merge [PR #7](https://github.com/pixy-goose/pixy-net/pull/7).
+- [x] [PR #7](https://github.com/pixy-goose/pixy-net/pull/7) merged at `3c1d0a4`.
 
 See the [API](API.md#udp-datagrams), [architecture](ARCHITECTURE.md#windows-udp)
 and [decision record](DECISIONS.md#d007-windows-udp).

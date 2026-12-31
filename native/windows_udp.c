@@ -53,23 +53,11 @@ int32_t px_udp_bind(bytes host, int32_t port, uint64_t *out, int32_t *cleanup) {
 static int32_t send_until(uint64_t s, bytes ip, int32_t family, int32_t port,
                           uint32_t scope, bytes src, int64_t deadline, int32_t *count) {
     *count = 0;
-    if (ip.len != 16 || port < 1 || port > 65535 || src.len < 0) return INVALID_INPUT;
-    SOCKADDR_INET addr = {0};
+    if (src.len < 0) return INVALID_INPUT;
+    SOCKADDR_INET addr;
     int len;
-    if (family == 4 && !scope) {
-        addr.Ipv4.sin_family = AF_INET;
-        addr.Ipv4.sin_port = htons((u_short)port);
-        memcpy(&addr.Ipv4.sin_addr, ip.data, 4);
-        len = sizeof addr.Ipv4;
-    } else if (family == 6) {
-        addr.Ipv6.sin6_family = AF_INET6;
-        addr.Ipv6.sin6_port = htons((u_short)port);
-        addr.Ipv6.sin6_scope_id = scope;
-        memcpy(&addr.Ipv6.sin6_addr, ip.data, 16);
-        len = sizeof addr.Ipv6;
-    } else {
-        return INVALID_INPUT;
-    }
+    int status = px_pack_peer(ip, family, port, scope, &addr, &len);
+    if (status) return status;
     // IP payload ceilings without IPv4 options, IPv6 extensions or jumbograms.
     if (src.len > (family == 4 ? 65507 : 65527)) return WSAEMSGSIZE;
     const char *data = src.len ? (const char *)src.data : "";

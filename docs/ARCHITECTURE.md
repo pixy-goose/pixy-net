@@ -81,6 +81,27 @@ inside C. The adapter uses stack-local socket addresses, copies no payload
 into a staging buffer and holds no references after return. The
 [verification record](PIXY-005.3.md) covers the Goose and Windows boundaries.
 
+## Windows hostname resolution
+
+The [resolver](../dns.goose) accepts either transport's active root. It
+borrows the existing Winsock lifetime and checks the wide port before
+narrowing it. No socket, ticket, worker or resolver owner is created.
+The [Windows adapter](../native/windows_dns.c) converts a bounded UTF-8
+slice into a stack-local UTF-16 name, sets the address family hint and
+requests addresses without a service or protocol. It uses the return
+code from [GetAddrInfoW](https://learn.microsoft.com/en-us/windows/win32/api/ws2tcpip/nf-ws2tcpip-getaddrinfow)
+directly. Conversion failures use the immediately captured Win32 error.
+
+The adapter validates and counts matching records before filling a
+[packed endpoint slice](../native/windows_dns.h) in provider order. It
+releases each non-null head once with [FreeAddrInfoW](https://learn.microsoft.com/en-us/windows/win32/api/ws2tcpip/nf-ws2tcpip-freeaddrinfow)
+on the common return path. Only owned bytes and scalars cross back to
+Goose. The [shared destination conversion](../native/windows_internal.h)
+packs either IP family for UDP send and TCP connect. Both TCP connect
+paths use the same nonblocking socket setup, deadline, completion check
+and rollback. See [D008](DECISIONS.md#d008-windows-hostname-resolution)
+and [compiler evidence](PIXY-005.4.md#compiler-and-abi).
+
 ## PIXY-002 feasibility audit
 
 Historical findings before PIXY-004. The current Windows implementation

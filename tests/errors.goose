@@ -65,7 +65,35 @@ fn rollback() {
     assert(r.start() == tcp::STATE && r.stop() == 0 && r.cleanup_error() == 0);
 }
 
+fn binary_connect() {
+    var r = tcp::Runtime {};
+    var peer = udp::Endpoint {};
+    let inactive, state = r.connect_endpoint(peer, 1000);
+    assert(state == tcp::STATE && !r.valid(inactive));
+    assert(r.start() == 0);
+    let listener, a = r.listen("127.0.0.1", 0);
+    let port, b = r.local_port(listener);
+    let dest, c = udp::endpoint("127.0.0.1", port);
+    assert(a == 0 && b == 0 && c == 0);
+    let invalid, d = r.connect_endpoint(dest, 0);
+    assert(d == tcp::INVALID && !r.valid(invalid));
+    for i in 4 {
+        peer = dest;
+        if i == 0 { peer.family = 5; }
+        if i == 1 { peer.scope = 1; }
+        if i == 2 { peer.port = 0; }
+        if i == 3 { peer.port = 65536; }
+        let bad, e = r.connect_endpoint(peer, 1000);
+        assert(e == tcp::INVALID && !r.valid(bad) && r.live == 1);
+    }
+    let client, f = r.connect_endpoint(dest, 1000);
+    let server, g = r.accept(listener, 1000);
+    assert(f == 0 && g == 0 && r.valid(client) && r.valid(server));
+    assert(r.stop() == 0 && r.live == 0);
+}
+
 fn main() {
+    binary_connect();
     rollback();
     var r = tcp::Runtime {};
     let unopened, init_err = r.listen("127.0.0.1", 0);
